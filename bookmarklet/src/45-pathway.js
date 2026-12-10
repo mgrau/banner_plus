@@ -26,6 +26,22 @@
  * override, and "after nothing" starts a second ladder. A prerequisite has
  * to be on an earlier line, which keeps a pathway free of cycles without
  * having to look for them.
+ *
+ * Two more marks make a whole degree fit, not only its ladder:
+ *
+ *   major Physics | Physics Education
+ *   CHEM 121N (any time)
+ *
+ * "major" limits a pathway to students in one of those majors. Without it,
+ * a department's two degrees would each judge the other's students, and an
+ * astrophysics student missing a course only the other degree requires is
+ * not behind. "(any time)" is a required course with no right term: it
+ * counts towards Complete and is flagged when failed, but never makes a
+ * student behind, because a student eligible for chemistry, programming and
+ * three physics courses at once cannot be in all of them. An any-time line
+ * follows nothing unless it says "after", and is not "the line above" for
+ * the next line, so a list of them at the bottom does not tie the ladder to
+ * them.
  */
 
 /* Saved as a list of named pathways, [{name, text, on}], each with its own
@@ -93,7 +109,7 @@ function courseMatches(want, course) {
 function parsePathways(text, name) {
   var out = [], errors = [], cur = null;
   function current() {
-    if (!cur) { cur = { name: name || "Pathway", grade: "C", steps: [] }; out.push(cur); }
+    if (!cur) { cur = { name: name || "Pathway", grade: "C", majors: null, steps: [] }; out.push(cur); }
     return cur;
   }
   String(text || "").split(/\r?\n/).forEach(function (raw, i) {
@@ -104,7 +120,7 @@ function parsePathways(text, name) {
         errors.push({ line: n, msg: "a pathway is named in the list, not in its text" });
         return;
       }
-      cur = { name: m[1].trim(), grade: "C", steps: [] };
+      cur = { name: m[1].trim(), grade: "C", majors: null, steps: [] };
       out.push(cur);
       return;
     }
@@ -114,21 +130,31 @@ function parsePathways(text, name) {
       else current().grade = g;
       return;
     }
+    // Majors as Banner names them, which is what the Major filter lists.
+    if ((m = /^majors?\s+(.+)$/i.exec(line))) {
+      var ms = m[1].split(/\s*[|,]\s*/).map(function (x) { return x.trim(); }).filter(Boolean);
+      var pm = current();
+      pm.majors = (pm.majors || []).concat(ms);
+      return;
+    }
     var p = current();
     var halves = line.split(/\s+after\s+/i);
     /* "(fall)", "(spring)", "(fall, spring)": the terms a step is taught in.
      * Unmarked, every term. Not being in a course that isn't running is not
      * an advising error, and a student who failed a fall-only course in
      * the fall has nothing to do about it until the next one. */
-    var offered = null, mo = /\(([^)]*)\)\s*$/.exec(halves[0]);
+    var offered = null, anytime = false, mo = /\(([^)]*)\)\s*$/.exec(halves[0]);
     if (mo) {
-      var seasons = mo[1].toLowerCase().replace(/\bonly\b/g, " ").split(/[\s,\/]+|\band\b/)
+      var said = mo[1].toLowerCase().replace(/\bany\s*time\b/, function () { anytime = true; return " "; });
+      var seasons = said.replace(/\bonly\b/g, " ").split(/[\s,\/]+|\band\b/)
         .filter(Boolean);
-      if (!seasons.length || seasons.some(function (w) { return !/^(fall|spring|summer)$/.test(w); })) {
-        errors.push({ line: n, msg: "\"(" + mo[1] + ")\" is not a term: write (fall), (spring) or (fall, spring)" });
+      if ((!seasons.length && !anytime) ||
+          seasons.some(function (w) { return !/^(fall|spring|summer)$/.test(w); })) {
+        errors.push({ line: n, msg: "\"(" + mo[1] + ")\" is not a term: write (fall), (spring), " +
+                                    "(fall, spring) or (any time)" });
         return;
       }
-      offered = seasons;
+      if (seasons.length) offered = seasons;
       halves[0] = halves[0].slice(0, mo.index);
     }
     var codes = [], bad = null;
@@ -147,8 +173,11 @@ function parsePathways(text, name) {
     }
     var after = [];
     var refs = halves[1] ? halves[1].trim() : null;
-    // No "after": the line above. "after nothing": no prerequisite at all.
-    if (refs === null && p.steps.length) after.push({ step: p.steps.length - 1, same: false });
+    // No "after": the line above that is not an any-time one, and for an
+    // any-time line, nothing. "after nothing": no prerequisite at all.
+    var above = -1;
+    for (var k = p.steps.length - 1; k >= 0 && above < 0; k--) if (!p.steps[k].anytime) above = k;
+    if (refs === null && !anytime && above > -1) after.push({ step: above, same: false });
     if (refs && /^nothing$/i.test(refs)) refs = null;
     (refs ? refs.split(",") : []).forEach(function (ref) {
       var same = /\(\s*same\s+term\s*\)/i.test(ref);
@@ -163,7 +192,7 @@ function parsePathways(text, name) {
       if (at < 0) errors.push({ line: n, msg: "\"" + name + "\" is not on an earlier line" });
       else after.push({ step: at, same: same });
     });
-    p.steps.push({ codes: codes, after: after, offered: offered, line: n });
+    p.steps.push({ codes: codes, after: after, offered: offered, anytime: anytime, line: n });
   });
   out = out.filter(function (p) { return p.steps.length; });
   return { pathways: out, errors: errors };
@@ -228,6 +257,18 @@ function pathways() {
     list: loadPathwayEntries(raw).filter(function (e) { return e.on; })
       .map(function (e) { return parsePathwayEntry(e).pathway; }).filter(Boolean) };
   return pathwayCache.list;
+}
+
+/* Whether a pathway judges this student. A student whose majors are not
+ * known yet (a group member before the lookup answers) is judged rather
+ * than dropped: a row that vanishes as data arrives is harder to trust than
+ * one that does. */
+function pathwayApplies(pw, s) {
+  if (!pw.majors || !pw.majors.length) return true;
+  var ms = (s && s.majors) || [];
+  if (!ms.length || (ms.length === 1 && ms[0] === "\u2014")) return true;
+  var want = pw.majors.map(function (m) { return m.toLowerCase(); });
+  return ms.some(function (m) { return want.indexOf(String(m).trim().toLowerCase()) > -1; });
 }
 
 // What a step is called: its preferred courses, which is what to steer to.
@@ -325,7 +366,7 @@ function pathwayStatus(pw, history, termCode) {
     if (done[k]) return;
     // Failed and not back in it, whether or not it is running this term.
     if (tried[k]) must.push(st);
-    if (!st.after.length) return;
+    if (!st.after.length || st.anytime) return;
     var strict = st.after.every(function (a) { return done[a.step]; });
     var withNow = st.after.every(function (a) { return done[a.step] || (a.same && now[a.step]); });
     var running = offeredIn(st, season);
@@ -333,18 +374,29 @@ function pathwayStatus(pw, history, termCode) {
     else if (withNow && running) early.push(st);
   });
 
-  // The last line a student has reached, for ordering by progress.
-  var reached = -1;
-  for (i = 0; i < n; i++) if (done[i] || now[i]) reached = i;
+  /* The last line a student has reached, for ordering by progress. Any-time
+   * lines are left out: chemistry at the bottom of the list is not a student
+   * further along than one in Physics II. */
+  var reached = -1, anyReached = false;
+  for (i = 0; i < n; i++) if (done[i] || now[i]) {
+    anyReached = true;
+    if (!steps[i].anytime) reached = i;
+  }
   var used = {};
   steps.forEach(function (st) { st.after.forEach(function (a) { used[a.step] = 1; }); });
   var complete = steps.every(function (st, k) { return used[k] || done[k]; });
   var taking = now.some(Boolean);
+  // What is still owed when all of it can be taken any time.
+  var leftAnytime = steps.filter(function (st, k) { return !done[k] && !now[k]; });
+  if (leftAnytime.some(function (st) { return !st.anytime; })) leftAnytime = [];
 
   /* Taking nothing is off track only when there was something to take:
    * with the next step not running this term, it is waiting. */
+  /* Nothing left but any-time courses is not off track either: none of them
+   * is late, by definition. */
   var base = complete ? PW_DONE :
-             !taking ? (!behind.length && waiting.length ? PW_WAIT : PW_OFF) :
+             !taking ? (!behind.length && waiting.length ? PW_WAIT :
+                        !behind.length && leftAnytime.length ? PW_ON : PW_OFF) :
              behind.length ? PW_BEHIND : PW_ON;
   var flags = [];
   if (!complete) {
@@ -355,8 +407,8 @@ function pathwayStatus(pw, history, termCode) {
   }
 
   var notes = [];
-  if (base === PW_OFF && reached < 0) notes.push("nothing on the pathway yet");
-  else if (base === PW_OFF) notes.push("last reached " + stepName(steps[reached]));
+  if (base === PW_OFF && !anyReached) notes.push("nothing on the pathway yet");
+  else if (base === PW_OFF && reached > -1) notes.push("last reached " + stepName(steps[reached]));
   // A failed step says "retake", which already says "not in".
   var missing = behind.filter(function (st) { return must.indexOf(st) < 0; });
   if (missing.length) notes.push("not in " + missing.map(stepName).join(", "));
@@ -372,6 +424,8 @@ function pathwayStatus(pw, history, termCode) {
   });
   retake.forEach(function (st) { notes.push("retaking " + stepName(st)); });
   early.forEach(function (st) { notes.push("could add " + stepName(st)); });
+  var owed = leftAnytime.filter(function (st) { return must.indexOf(st) < 0; });
+  if (owed.length) notes.push("still to take " + owed.map(stepName).join(", "));
   var nowNames = steps.filter(function (st, k) { return now[k]; }).map(function (st) {
     return nowCodes[steps.indexOf(st)].map(function (c) { return c.code; }).join(", ");
   });
@@ -429,6 +483,7 @@ function pathwayField(pw) {
     hint: "Where each student stands in the term shown, from their registrations. " +
           "Earlier terms with no grade yet count as passed.",
     values: function (s, termCode) {
+      if (!pathwayApplies(pw, s)) return [];
       if (!s.history) return s.historyError ? [NO_RECORD] : [];
       return pathwayStatus(pw, s.history, termCode).statuses;
     },
