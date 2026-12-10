@@ -57,6 +57,11 @@ function makeDragHandle(node, s) {
 
 var dragCarry = null;
 
+/* The students in the order the roster last drew them, and each one's node,
+ * for stepping through records with the arrow keys. Kept from the drawing
+ * rather than worked out again, so the table's sort is followed for free. */
+var shownOrder = [];
+
 function selectedStudents() {
   var out = S.students.filter(function (s) { return S.sel[s.key]; });
   return out.length ? out : S.students;
@@ -145,6 +150,7 @@ function renderMain() {
 
   var grid = el("div", { style: {
     display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(104px,1fr))", gap: "10px" } });
+  shownOrder = S.students.slice();
   S.students.forEach(function (s) {
     var on = !!S.sel[s.key];
     var card = el("div", { style: {
@@ -155,6 +161,7 @@ function renderMain() {
       width: "100%", aspectRatio: "1/1", objectFit: "cover", borderRadius: "5px", display: "block",
       background: "#eee" } });
     s._img = img;
+    s._node = card;
     makeDragHandle(card, s);
     // On the photograph rather than the card: a tooltip on every card is a
     // tooltip in the way of reading the roster.
@@ -297,6 +304,7 @@ function studentTable() {
     return String(col.get(a)).localeCompare(String(col.get(b)), undefined, { numeric: true });
   };
   var rows = S.students.slice().sort(function (a, b) { return cmp(a, b) * tableSort.dir; });
+  shownOrder = rows;
 
   /* Fills the pane, and every dragged width stays exact.
    *
@@ -415,6 +423,7 @@ function studentTable() {
     var tr = el("tr", { style: { cursor: "pointer",
       background: S.focus === s ? "#e7f0fd" : (on ? "#e8f1ff" : "transparent") } });
     trOf.push({ s: s, tr: tr });
+    s._node = tr;
 
     makeDragHandle(tr, s);
     tr.draggable = on;

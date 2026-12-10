@@ -276,7 +276,7 @@ function showGroupModal(opts) {
     return { uin: String(m.uin), name: m.name || "" };
   });
 
-  var back = el("div", { style: {
+  var back = el("div", { "data-bc-modal": "1", style: {
     position: "absolute", top: "0", left: "0", right: "0", bottom: "0",
     background: "rgba(15,18,25,.55)", zIndex: "10",
     display: "flex", alignItems: "center", justifyContent: "center" } });

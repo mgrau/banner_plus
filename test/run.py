@@ -303,6 +303,44 @@ CHECKS = [
       return true;
     """),
 
+    ("up and down step through student records in the order shown", r"""
+      await openFall101();
+      const key = (k, extra) => document.body.dispatchEvent(new KeyboardEvent("keydown",
+        Object.assign({ key: k, bubbles: true, cancelable: true }, extra || {})));
+      const showing = (name) => waitFor(name + " in the pane", () =>
+        text(rightPane()).indexOf(name) === 0, 9000);
+
+      // The grid, in the order it is drawn.
+      const cards = $$("img", main()).map((i) => i.parentNode);
+      const order = cards.map((c) => text(c.children[1]));
+      click(cards[0]);
+      await showing(order[0]);
+      key("ArrowDown"); await showing(order[1]);
+      key("ArrowDown"); await showing(order[2]);
+      // It stops at the end rather than wrapping.
+      key("ArrowDown"); await sleep(120);
+      if (text(rightPane()).indexOf(order[2]) !== 0) return "it moved past the last student";
+      key("ArrowUp"); await showing(order[1]);
+      // A modifier means something else; leave it alone.
+      key("ArrowUp", { shiftKey: true }); await sleep(120);
+      if (text(rightPane()).indexOf(order[1]) !== 0) return "shift+up moved the pane";
+
+      // The table follows its own sort, not the roster's order.
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      click(byText("th", "Name ▲", main()) || $$("th", main())[2]);
+      await waitFor("descending", () => /John Smith/.test(text($$("tr", main())[1])));
+      click($$("tr", main())[1]);
+      await showing("John Smith");
+      key("ArrowDown"); await showing("Mary-Jo O'Brien");
+      key("ArrowDown"); await showing("Jane A Doe");
+      if (!/231, 240, 253|e7f0fd/.test($$("tr", main())[3].style.background))
+        return "the table does not mark the record shown";
+      click(byText("th", "Name ▼", main()) || $$("th", main())[2]);
+      click(byText("button", "Photos", main()));
+      return true;
+    """),
+
     ("student pane: schedule with rooms, transcript by season", r"""
       await openFall101();
       click($$("img", main())[0].parentNode);
