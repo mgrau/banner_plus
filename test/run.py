@@ -486,6 +486,28 @@ CHECKS = [
         if (note && !note.test(r.notes.join("; "))) return what + ": notes say " + r.notes.join("; ");
       }
 
+      // Sorted off track, behind, not preferred, on track, complete.
+      const ranked = [
+        [row("202610", "PHYS 262", "B")],
+        [row("202610", "MATH 211", "B"), row("202620", "PHYS 261"), row("202620", "MATH 212")],
+        [row("202610", "MATH 211", "B"), row("202620", "PHYS 231"), row("202620", "MATH 212")],
+        [row("202610", "MATH 211", "C"), row("202620", "MATH 212")],
+        [row("202610", "MATH 162M", "B")]].map(judge).sort(pathwayCompare).map((r) => r.statuses.join("+"));
+      if (ranked.join(" | ") !== "Off track | Behind | On track+Not preferred | On track | Complete")
+        return "ranked: " + ranked.join(" | ");
+
+      // A line with no "after" follows the one above; "after nothing" starts afresh.
+      const chain = parsePathways("MATH 162M\nMATH 163\nCHEM 121 after nothing\nCHEM 122").pathways[0];
+      const afters = chain.steps.map((st) => st.after.map((a) => a.step).join("+")).join("|");
+      if (afters !== "|0||2") return "afters: " + afters;
+      // The first version kept every pathway in one text, under "pathway" lines.
+      const old = loadPathwayEntries("pathway One\nMATH 211\n\npathway Two\ngrade B\nPHYS 261");
+      if (JSON.stringify(old) !== JSON.stringify([{ name: "One", text: "MATH 211", on: true },
+          { name: "Two", text: "grade B\nPHYS 261", on: true }])) return "old text: " + JSON.stringify(old);
+      // Named in the list, so a "pathway" line in the text is a mistake.
+      if (!/named in the list/.test(JSON.stringify(parsePathways("pathway X\nMATH 211", "Y").errors)))
+        return "a pathway line inside a named pathway passed";
+
       const bad = parsePathways("grade Q\nMATH 211\nPHYS 261 after MATH 999\nhello there");
       const lines = bad.errors.map((e) => e.line).join();
       if (lines !== "1,3,4") return "errors on lines " + lines + ": " + JSON.stringify(bad.errors);
@@ -500,13 +522,16 @@ CHECKS = [
         return "drawer: " + text(drawer()).slice(0, 300);
       click(byText("button", "Edit pathways…", drawer()));
       const area = await waitFor("the editor", () => document.querySelector("#bc-app textarea"));
-      const card = area.parentNode;
+      const card = area.closest("[data-bc-modal]").firstChild;
+      const nameIn = card.querySelector('input[placeholder="Pathway name"]');
+      nameIn.value = "Test ladder"; nameIn.dispatchEvent(new Event("input"));
       const typed = (v) => { area.value = v; area.dispatchEvent(new Event("input")); };
-      typed("pathway Test ladder\nMATH 211\nPHYS 101 | PHYS 226?  after MATH 211 (same term)\n" +
+      // PHYS 232 has no "after": it follows the line above, PHYS 101.
+      typed("MATH 211\nPHYS 101 | PHYS 226?  after MATH 211 (same term)\n" +
             "PHYS 232 after MATH 211\nPHYS 420 after PHYS 232, PHYS 999");
-      await waitFor("the error", () => /Line 5: "PHYS 999" is not on an earlier line/.test(text(card)));
+      await waitFor("the error", () => /Line 4: "PHYS 999" is not on an earlier line/.test(text(card)));
       typed(area.value.replace(", PHYS 999", ""));
-      await waitFor("a clean read", () => /Test ladder: 4 steps, passing at C/.test(text(card)) &&
+      await waitFor("a clean read", () => /4 steps, passing at C/.test(text(card)) &&
         !/Line/.test(text(card)));
       click(byText("button", "Save pathways", card));
       await waitFor("the editor closed", () => !document.querySelector("#bc-app textarea"));
@@ -522,12 +547,26 @@ CHECKS = [
       await waitFor("the column filled", () => /Behind/.test(cell(/Jane A Doe/) || ""), 9000);
       if (!byText("th", "Test ladder", main()) && !containing("th", "Test ladder", main()).length)
         return "no Test ladder column";
+      // Red for behind, yellow for a course that counts but isn't preferred.
       const want = {
-        "Jane": [/Jane A Doe/, /^Behind · not in PHYS 420$/],
-        "John": [/John Smith/, /^On track, Not preferred · in PHYS 226 rather than PHYS 101$/],
-        "Mary-Jo": [/Mary-Jo/, /^Behind · not in PHYS 232$/]};
-      for (const k in want)
+        "Jane": [/Jane A Doe/, /^Behind not in PHYS 420$/, "bad"],
+        "John": [/John Smith/, /^On track, Not preferred in PHYS 226 rather than PHYS 101$/, "warn"],
+        "Mary-Jo": [/Mary-Jo/, /^Behind not in PHYS 232$/, "bad"]};
+      const tone = (who) => {
+        const tr = $$("tr", main()).filter((r) => who.test(text(r)))[0];
+        return tr.children[tr.children.length - 2].getAttribute("data-bc-tone");
+      };
+      for (const k in want) {
         if (!want[k][1].test(cell(want[k][0]))) return k + ": " + cell(want[k][0]);
+        if (tone(want[k][0]) !== want[k][2]) return k + " is coloured " + tone(want[k][0]);
+      }
+
+      // Sorted worst first, then furthest along; a second click reverses it.
+      const order = () => $$("tr", main()).slice(1).map((r) => text(r.children[2].querySelector("b")));
+      click(containing("th", "Test ladder", main())[0]);
+      if (order().join("|") !== "Jane A Doe|Mary-Jo O'Brien|John Smith") return "sorted: " + order().join("|");
+      click(containing("th", "Test ladder", main())[0]);
+      if (order().join("|") !== "John Smith|Mary-Jo O'Brien|Jane A Doe") return "reversed: " + order().join("|");
 
       click(byText("button", "Filter", main()));
       const chip = await waitFor("the pathway chip", () => containing("button", "Test ladder", main())[0]);
@@ -1371,6 +1410,57 @@ CHECKS = [
       return true;
     """),
 
+    ("pathways are saved by name, and an unticked one stays out of the way", r"""
+      await booted();
+      const open = async () => {
+        click(containing("button", "⚙")[0]);
+        click(await waitFor("the editor button", () => byText("button", "Edit pathways…", drawer())));
+        const area = await waitFor("the editor", () => document.querySelector("#bc-app textarea"));
+        return { area, card: area.closest("[data-bc-modal]").firstChild };
+      };
+      const fill = (card, name, body) => {
+        const n = card.querySelector('input[placeholder="Pathway name"]');
+        n.value = name; n.dispatchEvent(new Event("input"));
+        const a = card.querySelector("textarea");
+        a.value = body; a.dispatchEvent(new Event("input"));
+      };
+      const listNames = (card) => $$("span", card).filter((x) =>
+        x.previousSibling && x.previousSibling.type === "checkbox").map(text);
+
+      let { card } = await open();
+      fill(card, "Alpha", "MATH 211\nPHYS 232");
+      click(byText("button", "+ New pathway", card));
+      fill(card, "Beta", "PHYS 232\nPHYS 420");
+      // A third left empty is not saved.
+      click(byText("button", "+ New pathway", card));
+      if (listNames(card).join() !== "Alpha,Beta,New pathway") return "list: " + listNames(card).join();
+      // Each keeps its own text when you move between them.
+      click($$("span", card).filter((x) => text(x) === "Alpha")[0].parentNode);
+      if (card.querySelector("textarea").value !== "MATH 211\nPHYS 232") return "Alpha's text was lost";
+      // Untick Alpha: saved, but no column and no filter.
+      $$('input[type="checkbox"]', card)[0].click();
+      click(byText("button", "Save pathways", card));
+      await waitFor("the editor closed", () => !document.querySelector("#bc-app textarea"));
+      if (!/Alpha \(off\), Beta/.test(text(drawer()))) return "drawer: " + text(drawer()).slice(0, 400);
+
+      await openFall101();
+      click(byText("button", "Table", main()));
+      await waitFor("the Beta column", () => containing("th", "Beta", main()).length);
+      if (containing("th", "Alpha", main()).length) return "an unticked pathway has a column";
+
+      ({ card } = await open());
+      if (listNames(card).join() !== "Alpha,Beta") return "after saving: " + listNames(card).join();
+      if (card.querySelector('input[placeholder="Pathway name"]').value !== "Alpha")
+        return "the editor does not open on the first";
+      // Deleting takes it out of the list; Cancel keeps what was saved.
+      click(byText("button", "Delete this pathway", card));
+      if (listNames(card).join() !== "Beta") return "after delete: " + listNames(card).join();
+      click(byText("button", "Cancel", card));
+      ({ card } = await open());
+      if (listNames(card).join() !== "Alpha,Beta") return "Cancel did not keep both";
+      return true;
+    """),
+
     ("the pathway editor suggests courses the console has seen", r"""
       await openFall101();
       // Load the histories, which is where most courses come from.
@@ -1383,6 +1473,7 @@ CHECKS = [
       click(await waitFor("the editor button", () => byText("button", "Edit pathways…", drawer())));
       const area = await waitFor("the editor", () => document.querySelector("#bc-app textarea"));
       const box = area.nextElementSibling;
+      if (!box || box.querySelector("textarea")) return "the suggestion list is not under the box";
       const type = (v) => {
         area.value = v; area.selectionStart = area.selectionEnd = v.length;
         area.dispatchEvent(new Event("input"));
@@ -1390,15 +1481,15 @@ CHECKS = [
       const key = (k) => area.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
       const shown = () => box.style.display !== "none" ? $$("b", box).map(text) : [];
 
-      // The pathway's name is not a course, even when it looks like one.
-      type("pathway Phys");
-      if (shown().length) return "suggested on the name line: " + shown().join();
+      // A grade is not a course.
+      type("grade CH");
+      if (shown().length) return "suggested on the grade line: " + shown().join();
       // By code, in course order; PHYS 101 and 226 are sections, 232 and 420 histories.
-      type("pathway Test\nPHYS 2");
+      type("PHYS 2");
       await waitFor("code suggestions", () => shown().length);
       if (shown().join() !== "PHYS 226,PHYS 232") return "PHYS 2 suggests " + shown().join();
       key("ArrowDown"); key("Tab");
-      if (area.value !== "pathway Test\nPHYS 232") return "after Tab: " + JSON.stringify(area.value);
+      if (area.value !== "PHYS 232") return "after Tab: " + JSON.stringify(area.value);
       if (shown().length) return "the list stayed open after taking one";
       // By a word of the title, after the prerequisite keyword.
       type(area.value + " after quant");
@@ -1431,7 +1522,8 @@ CHECKS = [
         "PHYS 420 after PHYS 232").pathways;
       const html = pathwayReportDoc(S.students, list, curTerm(), "Fall 2026", "PHYS 101");
       if (!/size:letter landscape/.test(html)) return "not landscape";
-      if (!/<b style="color:#a15c00">2<\/b> Behind/.test(html)) return "no count of two behind";
+      if (!/<b style="color:#b3261e">2<\/b> Behind/.test(html)) return "no count of two behind, in red";
+      if (!/background:#fff3cc;color:#7a5800">On track/.test(html)) return "John's not-preferred status is not yellow";
       // Furthest first: John reached PHYS 420, Jane PHYS 232, Mary-Jo PHYS 101.
       const order = ["Reached PHYS 420 (1)", "John Smith", "Reached PHYS 232 (1)", "Jane A Doe",
                      "not in PHYS 420", "Reached PHYS 101 (1)", "Mary-Jo O&#39;Brien|Mary-Jo O'Brien"];
@@ -1529,7 +1621,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -1622,7 +1714,7 @@ def main() -> int:
             if internal:
                 script = ("const {S, el, hydrate, curTerm, currentTerm, photoRosterDoc, "
                           "freeTimeDoc, plannerLink, parsePathways, pathwayStatus, "
-                          "pathwayReportDoc} = window.__bp;\n") + script
+                          "pathwayReportDoc, loadPathwayEntries, pathwayCompare} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

@@ -48,26 +48,30 @@ student in the roster, in the order shown.
 **Pathways**, for advising errors. Advising errors are rarely a wrong course.
 They are usually a right course not taken: a student who passed Calculus I and
 wasn't put in Physics I. A pathway is a department's course sequence, typed
-once under Settings → Pathways:
+once under Settings → Pathways and saved under a name, "Physics majors" say:
 
 ```
-pathway Physics majors
 grade C
 MATH 102M | MATH 103M
-MATH 162M                        after MATH 102M
-MATH 163 | MATH 166              after MATH 162M
-MATH 211                         after MATH 163
-MATH 212                         after MATH 211
+MATH 162M
+MATH 163 | MATH 166
+MATH 211
+MATH 212
 PHYS 261 | PHYS 226 | PHYS 231?  after MATH 211 (same term)
 PHYS 262 | PHYS 227 | PHYS 232?  after PHYS 261, MATH 212
 ```
 
-`|` separates courses that count the same, `?` marks one that counts but isn't
-the one to steer students to, `after` lists the prerequisites, and `(same term)`
-allows one taken alongside, as with an override. PHYS 261 matches Banner's
-PHYS 261N. Nothing about any department is built in: this is text, and a
-department shares its pathway by pasting it. It is kept in this browser's
-localStorage, like groups.
+Each line comes after the one above it. `|` separates courses that count the
+same, and `?` marks one that counts but isn't the one to steer students to.
+`after` is only for lines that don't simply follow the one above, where two
+sequences run side by side and cross. It names that line's prerequisites,
+`(same term)` allows one taken alongside, as with an override, and
+`after nothing` starts a second ladder. PHYS 261 matches Banner's PHYS 261N.
+
+You can keep as many pathways as you like, each under its own name; untick one
+to keep it without its filter, column and report. Nothing about any department
+is built in: a pathway is text, and a department shares one by pasting it. They
+are kept in this browser's localStorage, like groups.
 
 As you type, the editor suggests courses by code ("PHYS 26") or by a word of
 the title ("calc"). Banner gives faculty no catalogue to search, so the

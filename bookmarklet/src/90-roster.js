@@ -606,6 +606,18 @@ function studentTable() {
       return memo[s.key] || (memo[s.key] = pathwayStatus(pw, s.history, term));
     }
     COLS.push({ key: "pw:" + pw.name, label: pw.name,
+      // The status as a coloured chip, so a column of forty reads at a glance.
+      paint: function (s, td) {
+        var r = result(s);
+        if (!r) return;
+        var tone = PW_TONE[pathwayTone(r)];
+        td.textContent = "";
+        td.setAttribute("data-bc-tone", pathwayTone(r));
+        td.appendChild(el("span", { text: r.statuses.join(", "), style: {
+          background: tone.bg, color: tone.fg, fontWeight: "600", borderRadius: "4px",
+          padding: "1px 6px" } }));
+        if (r.notes.length) td.appendChild(document.createTextNode(" " + r.notes.join("; ")));
+      },
       get: function (s) {
         var r = result(s);
         return r ? pathwaySummary(r) : s.historyError ? NO_RECORD : filterLoading ? "…" : "";
@@ -812,6 +824,7 @@ function studentTable() {
       } else {
         td.textContent = v;
         if (c.key === "uin") td.style.fontVariantNumeric = "tabular-nums";
+        if (c.paint) c.paint(s, td);
       }
       tr.appendChild(td);
     });
