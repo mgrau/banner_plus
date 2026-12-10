@@ -360,7 +360,7 @@ function lookupByUIN(uin, term) {
   }).then(function (j) {
     var rows = (j && j.result) || [];
     var hit = rows.filter(function (r) {
-      return String(r.id || "").replace(/^0+/, "") === String(uin).replace(/^0+/, "");
+      return sameUIN(r.id || "", uin);
     })[0];
     if (!hit || !hit.xyz) throw new Error("not found");
     return {
@@ -522,20 +522,53 @@ function fetchAdvisors(s, term) {
   });
 }
 
-var historyCache = {};
-function fetchHistory(s, term) {
-  if (s.history) return Promise.resolve(s.history);
-  if (historyCache[s.xyz]) { s.history = historyCache[s.xyz]; return Promise.resolve(s.history); }
+/* Registration history, checked against the student it was asked for.
+ *
+ * The answer names its student in studentProfile.bannerId, and that is
+ * compared with the UIN in hand before anything is kept. A schedule that
+ * belongs to somebody else renders exactly like the right one, and the cache
+ * below would then serve it for the rest of the session, so a mismatch is
+ * thrown away rather than shown. It was seen mostly in groups, whose handles
+ * come from student search and whose histories are fetched six at a time.
+ *
+ * A mismatch is asked once more on its own, after whatever else is in flight,
+ * in case Banner was crossing concurrent requests. If that is wrong too, the
+ * pane says so instead of drawing it. */
+var historyCache = {}, historyRetries = Promise.resolve();
+
+function sameUIN(a, b) {
+  return String(a).replace(/^0+/, "") === String(b).replace(/^0+/, "");
+}
+
+function askHistory(s, term) {
   return postJSON("registrationHistory/fetchRegistrationHistory",
     { term: term, xyz: s.xyz }).then(function (j) {
+    var who = j && j.studentProfile && j.studentProfile.bannerId;
+    if (who && s.uin && !sameUIN(who, s.uin)) {
+      var e = new Error("Banner answered with a different student's record");
+      e.wrongStudent = true;
+      throw e;
+    }
     var grid = (j && j.registrationGrid) || {};
-    var courses = (grid.result || []).map(function (c) {
+    return (grid.result || []).map(function (c) {
       return {
         term: c.term, termCode: String(c.termCode || ""), crn: String(c.crn || ""),
         course: c.course, title: c.courseTitle, credits: c.credits,
         status: c.status, midterm: c.midtermGrade, final: c.finalGrade, meetings: []
       };
     });
+  });
+}
+
+function fetchHistory(s, term) {
+  if (s.history) return Promise.resolve(s.history);
+  if (historyCache[s.xyz]) { s.history = historyCache[s.xyz]; return Promise.resolve(s.history); }
+  return askHistory(s, term).catch(function (e) {
+    if (!e.wrongStudent) throw e;
+    var again = historyRetries.then(function () { return askHistory(s, term); });
+    historyRetries = again.catch(function () {});
+    return again;
+  }).then(function (courses) {
     historyCache[s.xyz] = courses;
     s.history = courses;
     return courses;
