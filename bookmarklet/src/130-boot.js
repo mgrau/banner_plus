@@ -33,6 +33,8 @@ function withStudents(secs) {
   return secs.filter(function (x) { return x.enrolled == null || x.enrolled !== "0"; });
 }
 
+/* Returns the load, so a term change can reopen its view once the new
+ * term's classes are known. */
 function loadSections() {
   var job;
   if (S.term === ALL_TERMS_CODE) {
@@ -61,7 +63,7 @@ function loadSections() {
     });
   }
 
-  job.then(function (secs) {
+  return job.then(function (secs) {
     S.allSections = secs;
     showSections();
   });
@@ -94,10 +96,11 @@ function showSections() {
 termSel.onchange = function () {
   S.term = termSel.value;
   S.termLabel = termSel.options[termSel.selectedIndex].text;
-  S.source = null; S.everyone = S.students = []; S.sel = {}; S.focus = null;
-  setRightOpen(false);
-  renderMain();
-  loadSections();
+  // What was open, to open again in the new term once its classes are in.
+  var parts = viewParts(), focus = S.focus, mine = ++viewSeq;
+  loadSections().then(function () {
+    if (mine === viewSeq && parts.length) reopenInTerm(parts, focus);
+  });
 };
 
 renderSide(); renderMain();

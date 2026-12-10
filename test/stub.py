@@ -94,6 +94,13 @@ SECTIONS = {
          "courseSection": "1", "courseTitle": "Modern Physics",
          "courseEnrolmentCount": 2, "classlistEnabled": True},
     ],
+    # PHYS 101 again next term, under another CRN, so changing the term can
+    # find the class that was open. PHYS 226 is not taught then.
+    "202620": [
+        {"courseReferenceNumber": "21001", "subjectCode": "PHYS", "courseNumber": "101",
+         "courseSection": "1", "courseTitle": "Introductory Physics",
+         "courseEnrolmentCount": 2, "classlistEnabled": True},
+    ],
 }
 
 # pidm -> record. The console derives xyz as base64(pidm), the way Banner does.
@@ -118,7 +125,8 @@ STUDENTS = {
 ROSTERS = {"10001": ["900001", "900002", "900003"], "20001": ["900001", "900003"],
            # Shares 900002 with PHYS 101 and brings 900004, who is in neither
            # of the other Fall sections.
-           "10003": ["900002", "900004"]}
+           "10003": ["900002", "900004"],
+           "21001": ["900001", "900004"]}
 
 # pidm -> [course]. crn 10001/10002 have meeting times; 30001 deliberately does not.
 HISTORY = {
