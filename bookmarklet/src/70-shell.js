@@ -65,6 +65,9 @@ function btn(label, primary) {
  * say what it does. The icon carries no text, so the button's text is still
  * just its label. */
 var ICONS = {
+  grip: '<g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/>' +
+    '<circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/>' +
+    '<circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></g>',
   photos: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/>' +
     '<rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
   table: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9.5h18M3 14h18M9 5v14"/>',

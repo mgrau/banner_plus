@@ -27,8 +27,9 @@ three you teach in.
 **Rosters as a grid of faces.** Click one for detail; tick the corner to select,
 or shift-click to select everyone between it and the last one you touched.
 Or switch to a table — sortable, with resizable columns — when you are reading
-rather than recognising. **Columns** hides the ones you don't need and resets the
-widths; double-click a column's edge to reset just that one.
+rather than recognising. Drag a column's heading to move it, or drag its row in
+**Columns**, which also hides the ones you don't need and resets the widths and
+the order; double-click a column's edge to reset just that one. Name stays first.
 Shift-click more classes or groups in the sidebar to see them as one roster,
 each student once, with the table saying which of them each came from.
 Under **Filter**, narrow any of these by major (a double major counts under

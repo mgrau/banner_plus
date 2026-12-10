@@ -370,6 +370,56 @@ CHECKS = [
       return true;
     """),
 
+    ("table columns reorder by dragging a heading or a menu row, and Name stays first", r"""
+      await openFall101();
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      const heads = () => $$("th", main()).map((t) => text(t).replace(/ [▲▼]$/, "")).filter(Boolean);
+      const th = (label) => $$("th", main()).filter((t) => text(t).replace(/ [▲▼]$/, "") === label)[0];
+      const drag = (from, to, side) => {
+        const dt = new DataTransfer();
+        const r = to.getBoundingClientRect();
+        const at = { bubbles: true, cancelable: true, dataTransfer: dt,
+          clientX: side === "before" ? r.left + 2 : r.right - 2,
+          clientY: side === "before" ? r.top + 2 : r.bottom - 2 };
+        from.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+        to.dispatchEvent(new DragEvent("dragover", at));
+        to.dispatchEvent(new DragEvent("drop", at));
+        from.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+      };
+      const start = heads().join("|");
+      if (!/^Name\|UIN\|Major/.test(start)) return "unexpected start: " + start;
+
+      // Email, dropped on the left half of UIN, lands before it.
+      drag(th("Email"), th("UIN"), "before");
+      await waitFor("Email second", () => heads()[1] === "Email");
+      // Dropped on Name, a column goes first after Name; Name itself won't move.
+      drag(th("Admitted"), th("Name"), "after");
+      await waitFor("Admitted second", () => heads()[1] === "Admitted");
+      if (th("Name").draggable) return "Name can be dragged";
+      if (heads()[0] !== "Name") return "Name moved: " + heads().join("|");
+
+      // The order outlives a redraw.
+      click(byText("button", "Photos", main()));
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      if (heads().slice(0, 3).join("|") !== "Name|Admitted|Email")
+        return "after a redraw: " + heads().join("|");
+
+      // In the Columns menu, UIN dragged below the last row goes last.
+      click(byText("button", "Columns", main()));
+      const row = (key) => main().querySelector('[data-bc-col="' + key + '"]');
+      await waitFor("the columns menu", () => row("uin"));
+      drag(row("uin"), row("standing"), "after");
+      await waitFor("UIN last", () => heads()[heads().length - 1] === "UIN");
+
+      // The menu stays open through a move, so the next one is a drag away.
+      if (!row("uin")) return "the menu closed after a move";
+      click(byText("button", "Reset column order", main()));
+      await waitFor("the first order", () => heads().join("|") === start);
+      return true;
+    """),
+
     ("up and down step through student records in the order shown", r"""
       await openFall101();
       const key = (k, extra) => document.body.dispatchEvent(new KeyboardEvent("keydown",
