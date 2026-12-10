@@ -303,6 +303,61 @@ CHECKS = [
       return true;
     """),
 
+    ("the table hides columns, and widths reset", r"""
+      await openFall101();
+      if (!main().querySelector('button[aria-label="Print photo roster"] svg'))
+        return "no print icon";
+      if (byText("button", "Columns", main())) return "Columns offered in the photo grid";
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      const heads = () => $$("th", main()).map((h) => text(h).replace(/[▲▼]\s*$/, "").trim());
+      const uinCol = () => $$("col", main())[3];
+      const uinGrip = () => byText("th", "UIN", main()).lastElementChild;
+
+      // Drag UIN wider, then double-click its edge for the default back.
+      const g = uinGrip();
+      g.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 100 }));
+      document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 180 }));
+      document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      if (uinCol().style.width !== "172px") return "drag gave " + uinCol().style.width;
+      uinGrip().dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      if (uinCol().style.width !== "92px") return "double-click gave " + uinCol().style.width;
+      if (/uin/.test(localStorage.getItem("banner_console_colw") || ""))
+        return "the reset width is still stored";
+      if (heads().join("|").indexOf("Name") < 0) return "the double-click sorted away the table";
+
+      // Widen it again and reset every width from the menu.
+      uinGrip().dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 100 }));
+      document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 150 }));
+      document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      click(byText("button", "Columns", main()));
+      const box = (label) => {
+        const l = $$("label", main()).filter((n) => text(n) === label)[0];
+        return l && l.querySelector('input[type="checkbox"]');
+      };
+      await waitFor("the columns menu", () => box("Email"));
+      if (!box("Name").disabled) return "Name can be hidden";
+      click(byText("button", "Reset column widths", main()));
+      await waitFor("UIN back to its default", () => uinCol().style.width === "92px");
+
+      // Hide Email; it stays hidden across a redraw, and comes back.
+      box("Email").click();
+      await waitFor("Email gone", () => !heads().includes("Email"));
+      if (!byText("button", "Columns · 1 hidden", main())) return "the button doesn't count it";
+      click(byText("button", "Photos", main()));
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      if (heads().includes("Email")) return "Email came back after a redraw";
+      click(byText("button", "Columns · 1 hidden", main()));
+      await waitFor("the columns menu", () => box("Email"));
+      box("Email").click();
+      await waitFor("Email back", () => heads().includes("Email"));
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await waitFor("the menu closed", () => !box("Email"));
+      click(byText("button", "Photos", main()));
+      return true;
+    """),
+
     ("up and down step through student records in the order shown", r"""
       await openFall101();
       const key = (k, extra) => document.body.dispatchEvent(new KeyboardEvent("keydown",
@@ -561,7 +616,7 @@ CHECKS = [
       await waitFor("the editor closed", () => !document.querySelector("#bc-app textarea"));
 
       await openFall101();
-      if (!byText("button", "Pathway report", main())) return "no Pathway report button";
+      if (!main().querySelector('button[aria-label="Pathway report"]')) return "no Pathway report button";
       click(byText("button", "Table", main()));
       const cell = (who) => {
         const tr = $$("tr", main()).filter((r) => who.test(text(r)))[0];
