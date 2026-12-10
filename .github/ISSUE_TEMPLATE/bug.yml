@@ -1,0 +1,43 @@
+name: Bug
+description: Something does the wrong thing, or nothing.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **No student data.** This repository is public. No real names, UINs, photos, grades or schedules, in text or screenshots. Describe Banner responses by their shape, not their values.
+  - type: dropdown
+    id: version
+    attributes:
+      label: Which version
+      options:
+        - Regular
+        - Testing (TESTING badge in the toolbar)
+        - Dev (devserve.py)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did
+      placeholder: Opened PHYS 101 for Fall 2026, ticked three students, clicked Free time…
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Include any message the console showed, and errors from the browser's developer console, with student data removed.
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      placeholder: Chrome 143 on macOS

@@ -128,6 +128,7 @@ function — so an editor can parse one without the rest, but only the bundle ru
 | | |
 | --- | --- |
 | `10-core` | constants, DOM and formatting helpers |
+| `15-channel` | the regular build, or hand over to the testing one |
 | `20-api` | headers, the `/ssb` prefix resolver, GET and POST |
 | `30-banner` | one function per endpoint; no DOM |
 | `40-domain` | categories, GPA arithmetic, the free/busy map |
@@ -165,8 +166,14 @@ Banner is HTTPS and an HTTPS page normally refuses to load scripts over HTTP, bu
 loopback is exempt — browsers treat `http://127.0.0.1` as a potentially
 trustworthy origin. No certificate needed.
 
-To publish, push to `main`. The Publish workflow runs the test suite, and if it
-passes, builds the bundle and deploys it to Pages. A bundle that fails the
+Changes go through the `testing` branch first. Its build is served at
+`/testing/`, and anyone can run it with **Use the testing version** in Settings
+or with the bookmark at [`/testing/`](https://mgrau.github.io/banner_plus/testing/).
+[`CONTRIBUTING.md`](CONTRIBUTING.md) describes the whole process.
+
+To publish, merge into `main`. The Publish workflow runs the test suite, and if it
+passes, builds the bundle and deploys it to Pages. Every deploy builds both
+`main` and `testing`. A bundle that fails the
 suite is never deployed. There is no build step to remember — a commit once sat
 in `main` for days without being live because the rebuild was forgotten.
 

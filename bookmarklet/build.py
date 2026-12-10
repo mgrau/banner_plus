@@ -98,6 +98,10 @@ def fragments() -> list[Path]:
 # the first half and must not run any of the second — see bundle().
 DRAWS_FROM = 70
 
+# After this fragment, and before anything else runs, the regular build hands
+# over to the testing one if Settings asked for it. src/15-channel.js says why.
+CHANNEL_AT = 15
+
 
 def bundle() -> str:
     """Concatenate the fragments into one runnable script.
@@ -116,8 +120,14 @@ def bundle() -> str:
     head, body = files[0], files[1:]
     out = [head.read_text(encoding="utf-8").rstrip("\n"), "",
            "(function () {", '  "use strict";', ""]
-    seamed = False
+    seamed = switched = False
     for f in body:
+        if not switched and number(f) > CHANNEL_AT:
+            out += ["  // ---- the channel " + "-" * 56,
+                    "  // The testing build has been asked for (src/15-channel.js), and is",
+                    "  // loading in place of this one.",
+                    "  if (switchChannel()) return;", ""]
+            switched = True
         if not seamed and number(f) >= DRAWS_FROM:
             out += ["  // ---- the seam " + "-" * 59,
                     "  // Above, the data layer; below, the console. On the student host",
@@ -603,6 +613,17 @@ it. What it shows you is a gradebook; treat it like one.</p>
 """
 
 
+# On the install page built from the testing branch, which the Publish
+# workflow serves at <site>/testing/.
+TESTING_NOTE = (
+    '<p style="margin:0 0 18px;padding:10px 14px;border-radius:8px;'
+    'background:#fff4e0;color:#7a4a00;border:1px solid #f0c27a">'
+    '<b>This is the testing version</b>: changes merged for trial and not yet '
+    'released. You can install this bookmark beside the regular one, or keep the '
+    'regular one and turn on <i>Use the testing version</i> in its Settings. '
+    '<a href="../">The regular version</a>.</p>')
+
+
 def repo_url(base: str) -> str:
     m = re.match(r"https?://([^.]+)\.github\.io/([^/]+)", base.rstrip("/"))
     return f"https://github.com/{m.group(1)}/{m.group(2)}" if m else base
@@ -638,7 +659,13 @@ def main() -> int:
 
     href = loader(base, BOOKMARKLET)
     repo = repo_url(base)
-    page = (PAGE.replace("__HREF__", href)
+    if base.rstrip("/").endswith("/testing"):
+        page = PAGE.replace('<div class="hero">', TESTING_NOTE + '<div class="hero">', 1)
+        page = page.replace("<title>Banner Plus</title>", "<title>Banner Plus (testing)</title>", 1)
+        page = page.replace("&#10022; Banner Plus</a>", "&#10022; Banner Plus testing</a>", 1)
+    else:
+        page = PAGE
+    page = (page.replace("__HREF__", href)
                 .replace("__MOCKUP__", mockup())
                 .replace("__REPONAME__", repo_name(repo))
                 .replace("__REPO__", repo))

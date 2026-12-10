@@ -22,6 +22,7 @@
  * THE SOURCE, IN LOADING ORDER
  *
  *   10-core         constants, DOM and formatting helpers
+ *   15-channel      the regular build, or hand over to the testing one
  *   20-api          headers, the /ssb prefix resolver, GET and POST
  *   30-banner       one function per endpoint; no DOM
  *   40-domain       categories, GPA arithmetic, the free/busy map

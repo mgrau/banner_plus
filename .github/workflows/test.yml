@@ -1,0 +1,32 @@
+# Run the end-to-end suite on every pull request.
+#
+# Publish runs the same suite again before it deploys; this is the copy that
+# reports on the pull request, so nobody merges something red. Branch
+# protection on main and testing requires it, by the job's name: rename the
+# job and the protection rule has to be renamed with it.
+
+name: Test
+
+on:
+  pull_request:
+    branches: [main, testing]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: chrome
+        uses: browser-actions/setup-chrome@v1
+      - name: End-to-end checks against the stub
+        env:
+          CHROME: ${{ steps.chrome.outputs.chrome-path }}
+        run: python3 test/run.py

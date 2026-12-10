@@ -116,6 +116,43 @@ async function makeGroup(name) {
 """
 
 CHECKS = [
+    ("the testing switch loads the testing build at once, and back", r"""
+      await booted();
+      const row = await waitFor("the testing switch", () =>
+        containing("label", "Use the testing version", drawer())[0]);
+      if (/TESTING/.test(text(app().children[0]))) return "the regular build says TESTING";
+      const first = app();
+      row.querySelector("input").click();
+      await waitFor("the testing build", () => app() !== first &&
+        /TESTING/.test(text(app().children[0])));
+      if (localStorage.getItem("banner_plus_channel") !== "testing")
+        return "the choice was not remembered";
+      const hits = await (await fetch("/hits")).json();
+      if (hits.indexOf("testing:console.js") < 0) return "not loaded from /testing/: " + hits;
+      const second = app();
+      const box = await waitFor("the switch, ticked", () => {
+        const r = containing("label", "Use the testing version", drawer())[0];
+        return r && r.querySelector("input").checked && r.querySelector("input");
+      });
+      box.click();
+      await waitFor("the regular build", () => app() !== second &&
+        document.getElementById("bc-app") && !/TESTING/.test(text(app().children[0])));
+      if (localStorage.getItem("banner_plus_channel") !== null) return "the choice outlived unticking";
+      return true;
+    """),
+
+    ("with testing chosen, the regular bookmark opens the testing build", r"""
+      await booted();
+      localStorage.setItem("banner_plus_channel", "testing");
+      const first = app();
+      const s = document.createElement("script");      // a second click of the bookmark
+      s.src = "http://pages.localhost:" + location.port + "/console.js?v=" + Date.now();
+      document.body.appendChild(s);
+      await waitFor("the testing build", () => app() !== first &&
+        /TESTING/.test(text(app().children[0])));
+      return true;
+    """),
+
     ("terms load, and sub-terms are hidden", r"""
       await waitFor("term dropdown", () => app().querySelector("select").options.length > 1);
       const opts = Array.from(app().querySelector("select").options).map((o) => o.text);

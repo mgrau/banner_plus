@@ -1,4 +1,4 @@
-# Publish the console on every push to main.
+# Publish the console on every push to main or testing.
 #
 # The bookmark fetches console.js from Pages on each click, so whatever this
 # deploys is what every installed copy runs next. That is why it tests first:
@@ -6,13 +6,19 @@
 # publishing — there is no build.py step to forget, which is how a commit once
 # sat in main for days without being live.
 #
-# Needs Settings → Pages → Source set to "GitHub Actions".
+# One Pages site carries both versions, because Pages serves one artifact per
+# repository: main at the root, testing under /testing/. Every deploy builds
+# both, from the tip of each branch, whichever push set it off. The console
+# works out which one it is from its own URL; see src/15-channel.js.
+#
+# Needs Settings → Pages → Source set to "GitHub Actions", and testing allowed
+# to deploy under Settings → Environments → github-pages.
 
 name: Publish
 
 on:
   push:
-    branches: [main]
+    branches: [main, testing]
     paths:
       - "bookmarklet/**"
       - "test/**"
@@ -52,16 +58,32 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main
+      - uses: actions/checkout@v4
+        with:
+          ref: testing
+          path: testing
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       # Works out the Pages URL from the remote checkout set up, and refuses to
       # write a placeholder into the install page.
-      - name: Build console.js and the install page
-        run: python3 bookmarklet/build.py
+      - name: Build the regular version, from main
+        run: python3 main/bookmarklet/build.py
+      - name: Build the testing version, from testing
+        run: >-
+          python3 testing/bookmarklet/build.py --base
+          "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/testing"
+      - name: Put testing under /testing/
+        run: |
+          mkdir -p site/testing
+          cp -R main/docs/. site/
+          cp -R testing/docs/. site/testing/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: docs
+          path: site
       - id: deployment
         uses: actions/deploy-pages@v4

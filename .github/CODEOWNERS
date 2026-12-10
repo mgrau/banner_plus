@@ -1,0 +1,3 @@
+# Pull requests into main need the maintainer's approval (branch protection
+# requires a code owner's review there). Into testing, they don't.
+* @mgrau

@@ -62,7 +62,13 @@ var bar = el("div", { style: {
   display: "flex", alignItems: "center", gap: "8px", padding: "8px 12px",
   background: "#1f2430", color: "#eceff4", flex: "0 0 auto", flexWrap: "wrap"
 } });
-bar.appendChild(el("div", { text: "Banner console", style: { fontWeight: "700" } }));
+var brand = el("div", { text: "Banner console", style: { fontWeight: "700" } });
+// Inside the title rather than beside it, so the toolbar keeps its shape.
+if (TESTING) brand.appendChild(el("span", { text: "TESTING", title:
+  "The testing version: changes not yet released. Settings switches back.", style: {
+  marginLeft: "8px", padding: "1px 6px", borderRadius: "4px", fontSize: "10.5px",
+  letterSpacing: ".04em", background: "#f5be4f", color: "#3a2a00" } }));
+bar.appendChild(brand);
 
 var termSel = el("select", { style: {
   padding: "4px 7px", borderRadius: "5px", border: "1px solid #3b455a",
@@ -185,6 +191,21 @@ drawer.appendChild(slider("Faces per row",
   2, 10, printCols, function (n) {
     printCols = n;
     try { localStorage.setItem(COLS_KEY, String(n)); } catch (e) {}
+  }));
+
+/* Switching loads the other build at once, rather than at the next click of
+ * the bookmark: one click, and what you see is what you chose. */
+var channelBox = el("input", { type: "checkbox" });
+channelBox.checked = TESTING || channelWanted();
+drawer.appendChild(setting(channelBox, "Use the testing version",
+  TESTING ? "On: changes merged for trial and not yet released. Untick to go back."
+          : "Changes merged for trial and not yet released. Stays on until you switch back.",
+  function () {
+    try {
+      if (channelBox.checked) localStorage.setItem(CHANNEL_KEY, "testing");
+      else localStorage.removeItem(CHANNEL_KEY);
+    } catch (e) {}
+    if (channelBox.checked !== TESTING) loadBuild(channelBox.checked);
   }));
 
 var resetW = el("button", { text: "Reset table column widths", style: {
