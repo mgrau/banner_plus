@@ -399,6 +399,34 @@ CHECKS = [
       return true;
     """),
 
+    ("filter by major, double majors under both", r"""
+      await openFall101();
+      const chip = () => containing("button", "Major", main())[0];
+      const menuRows = () => $$("label", main()).filter((l) => l.querySelector('input[type="checkbox"]'));
+      const pick = async (v) => {
+        const row = await waitFor("the " + v + " option", () =>
+          menuRows().filter((l) => text(l).indexOf(v) === 0)[0]);
+        click(row.querySelector("input"));
+      };
+      click(byText("button", "Filter", main()));
+      await waitFor("the filter bar", () => chip());
+      click(chip());
+      await waitFor("the major menu", () => menuRows().length === 3);
+      // Mary-Jo's second major is an option of its own, counted once.
+      const majors = menuRows().map(text).join(" | ");
+      if (majors !== "Astrophysics1 | Mathematics1 | Physics2") return "majors: " + majors;
+      await pick("Mathematics");
+      await waitFor("Mary-Jo alone", () => $$("img", main()).length === 1);
+      if (!/Mary-Jo/.test(text(main()))) return "the wrong student is left";
+      // Ticking her first major as well still shows her once, beside Jane.
+      await pick("Physics");
+      await waitFor("the two physics majors", () => $$("img", main()).length === 2);
+      if (/John Smith/.test(text(main()))) return "John is not a physics major";
+      click(byText("button", "Clear filters", main()));
+      await waitFor("all three", () => $$("img", main()).length === 3);
+      return true;
+    """),
+
     ("filter by what a student is registered for this term", r"""
       await openFall101();
       const chip = () => containing("button", "Registered in Fall 2026", main())[0];
