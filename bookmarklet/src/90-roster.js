@@ -67,6 +67,145 @@ function selectedStudents() {
   return out.length ? out : S.students;
 }
 
+/* ---- Filters ---------------------------------------------------------------
+ *
+ * A row of buttons above the roster, one per field in FILTER_FIELDS. Each
+ * opens a short list of the values that occur in this view, with how many
+ * students hold each, so there is nothing to type and no value to guess that
+ * matches nobody. The counts are over the whole view rather than what the
+ * other filters left, so ticking one field never makes another's list jump.
+ *
+ * The open menu is state, not a node: renderMain redraws the pane on every
+ * tick, and the menu is drawn again open rather than closing under the cursor.
+ */
+var filterOpen = null;
+var filterLoading = null;   // {d, t} while registrations load for the filter
+
+function applyFilters() {
+  var term = curTerm();
+  S.students = filterActive(S.filter).length
+    ? S.everyone.filter(function (s) { return passesFilters(s, S.filter, term); })
+    : S.everyone;
+  // A hidden student stays out of whatever the selection is used for next.
+  if (S.students.length < S.everyone.length) {
+    var shown = {};
+    S.students.forEach(function (s) { shown[s.key] = 1; });
+    Object.keys(S.sel).forEach(function (k) { if (!shown[k]) delete S.sel[k]; });
+  }
+}
+
+/* "Registered for" reads registration history, which a roster does not carry.
+ * It is fetched for the whole view the first time that menu opens, not when
+ * the roster loads: most views never ask, and eighty histories to show one
+ * face would be slow for no reason. Once fetched it is cached per student. */
+function loadFilterHistories() {
+  var need = S.everyone.filter(function (s) { return !s.history && !s.historyError; });
+  if (!need.length || filterLoading) return;
+  var mine = S.everyone;
+  filterLoading = { d: 0, t: need.length };
+  taskBegin("Loading registrations… 0/" + need.length);
+  hydrate(need, curTerm(), function (d, t) {
+    filterLoading = { d: d, t: t };
+    prog("Loading registrations… " + d + "/" + t, d, t);
+  }).then(function () {
+    filterLoading = null;
+    idle(need.length + " registration" + (need.length === 1 ? "" : "s") + " loaded");
+    if (S.everyone === mine) renderMain();
+  });
+}
+
+function filterLabel(f) {
+  return f.key === "course" ? f.label + " " + curLabel() : f.label;
+}
+
+function filterBar() {
+  var bar = el("div", { "data-bc-filter": "1", style: {
+    display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap",
+    margin: "-2px 0 10px", fontSize: "12px" } });
+  bar.appendChild(el("span", { text: "Filter", style: { color: "#6b7280", fontWeight: "600" } }));
+  FILTER_FIELDS.forEach(function (f) {
+    var picked = Object.keys(S.filter[f.key] || {});
+    var on = picked.length > 0;
+    var wrap = el("div", { style: { position: "relative" } });
+    var b = el("button", {
+      text: filterLabel(f) + (on ? ": " + (picked.length <= 2 ? picked.join(", ")
+                                                              : picked.length + " picked") : "") +
+            " ▾",
+      style: {
+        padding: "4px 10px", borderRadius: "14px", cursor: "pointer", font: "inherit",
+        fontSize: "12px", border: "1px solid " + (on ? "#2a78d6" : "#c7d0dd"),
+        background: on ? "#e7f0fd" : (filterOpen === f.key ? "#f4f6fa" : "#fff"),
+        color: on ? "#1d5fae" : "#41556f", fontWeight: on ? "600" : "400" } });
+    b.onclick = function () {
+      filterOpen = filterOpen === f.key ? null : f.key;
+      if (filterOpen && f.history) loadFilterHistories();
+      renderMain();
+    };
+    wrap.appendChild(b);
+    if (filterOpen === f.key) wrap.appendChild(filterMenu(f));
+    bar.appendChild(wrap);
+  });
+  if (filterActive(S.filter).length) {
+    var clear = el("button", { text: "Clear filters", style: {
+      border: "0", background: "transparent", color: "#2a78d6", cursor: "pointer",
+      font: "inherit", fontSize: "12px", padding: "4px 2px" } });
+    clear.onclick = function () { S.filter = {}; filterOpen = null; renderMain(); };
+    bar.appendChild(clear);
+  }
+  return bar;
+}
+
+function filterMenu(f) {
+  var menu = el("div", { style: {
+    position: "absolute", top: "calc(100% + 4px)", left: "0", zIndex: "6",
+    background: "#fff", border: "1px solid #c7d0dd", borderRadius: "8px",
+    boxShadow: "0 8px 24px rgba(15,18,25,.16)", padding: "4px 0",
+    minWidth: "180px", maxHeight: "300px", overflowY: "auto" } });
+  if (f.history && filterLoading) {
+    menu.appendChild(el("div", {
+      text: "Loading registrations… " + filterLoading.d + "/" + filterLoading.t,
+      style: { padding: "8px 12px", color: "#6b7280" } }));
+    return menu;
+  }
+  var opts = filterOptions(S.everyone, f, curTerm());
+  if (!opts.length)
+    menu.appendChild(el("div", { text: "Nothing to filter by",
+      style: { padding: "8px 12px", color: "#9aa1ab" } }));
+  var picked = S.filter[f.key] || {};
+  opts.forEach(function (o) {
+    var row = el("label", { style: {
+      display: "flex", alignItems: "center", gap: "8px", padding: "5px 12px",
+      cursor: "pointer", whiteSpace: "nowrap" } });
+    var box = el("input", { type: "checkbox",
+      style: { margin: "0", accentColor: "#2a78d6", cursor: "pointer" } });
+    box.checked = !!picked[o.value];
+    box.onchange = function () {
+      var m = S.filter[f.key] = S.filter[f.key] || {};
+      if (box.checked) m[o.value] = true; else delete m[o.value];
+      renderMain();
+    };
+    row.appendChild(box);
+    row.appendChild(el("span", { text: o.value, style: { flex: "1 1 auto" } }));
+    row.appendChild(el("span", { text: String(o.n),
+      style: { color: "#9aa1ab", fontVariantNumeric: "tabular-nums" } }));
+    menu.appendChild(row);
+  });
+  return menu;
+}
+
+// A click anywhere but the bar, or Escape, puts the open menu away.
+document.addEventListener("mousedown", function (ev) {
+  if (!filterOpen || !document.getElementById("bc-app")) return;
+  if (ev.target.closest && ev.target.closest("[data-bc-filter]")) return;
+  filterOpen = null;
+  renderMain();
+}, true);
+document.addEventListener("keydown", function (ev) {
+  if (ev.key !== "Escape" || !filterOpen || !document.getElementById("bc-app")) return;
+  filterOpen = null;
+  renderMain();
+});
+
 function renderMain() {
   main.innerHTML = "";
   if (!S.source) {
@@ -75,12 +214,15 @@ function renderMain() {
       style: { color: "#6b7280", padding: "20px 4px" } }));
     return;
   }
+  applyFilters();
+  var filtered = S.students.length < S.everyone.length;
 
   var head = el("div", { style: { display: "flex", alignItems: "center", gap: "8px",
     marginBottom: "10px", flexWrap: "wrap" } });
   head.appendChild(el("div", { text: S.source.label,
     style: { fontSize: "17px", fontWeight: "700" } }));
-  head.appendChild(el("div", { text: S.students.length + " students",
+  head.appendChild(el("div", { text: (filtered ? S.students.length + " of " : "") +
+      S.everyone.length + " students",
     style: { color: "#6b7280", fontSize: "12.5px" } }));
 
   var nSel = nSelected();
@@ -125,9 +267,22 @@ function renderMain() {
   }
   head.appendChild(acts);
   main.appendChild(head);
+  if (S.everyone.length) main.appendChild(filterBar());
   // The sidebar's "new group from…" button counts the same selection, and
   // Select all / Clear redraw this pane without redrawing that one.
   updateSelCount();
+
+  if (filtered && !S.students.length) {
+    var none2 = el("div", { style: { color: "#6b7280", padding: "24px 4px" } });
+    none2.appendChild(el("div", { text: "Nobody here matches these filters.",
+      style: { fontWeight: "600", marginBottom: "6px" } }));
+    var clr = btn("Clear filters");
+    clr.onclick = function () { S.filter = {}; filterOpen = null; renderMain(); };
+    none2.appendChild(clr);
+    main.appendChild(none2);
+    shownOrder = [];
+    return;
+  }
 
   if (S.table) { main.appendChild(studentTable()); return; }
 

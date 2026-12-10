@@ -33,9 +33,10 @@
  * A selection wins over the view it was made in: ticking students is the more
  * specific thing to have done. With nothing ticked, a view of several classes
  * offers everyone in it, which is how a cohort gets described — the students
- * who took any of these three courses. A single class or group does not: a
- * copy of one roster is rarely what was meant, and the plain button is the
- * way into searching by name. Whichever it is, the button says so, so the
+ * who took any of these three courses. So does a filtered view: the class's
+ * 2024–25 admits is a group worth keeping. A single class or group, unfiltered,
+ * does not: a copy of one roster is rarely what was meant, and the plain
+ * button is the way into searching by name. Whichever it is, the button says so, so the
  * answer is on screen before the click rather than after it.
  *
  * This replaced a tick box on every class, which built a group from rosters
@@ -51,11 +52,12 @@ function groupBasis() {
       go: function () { newGroupFromStudents(selectedStudents()); }
     };
   }
-  if (S.source && S.source.kind === "multi" && S.students.length) {
+  var filtered = S.students.length < S.everyone.length;
+  if (S.source && (S.source.kind === "multi" || filtered) && S.students.length) {
     var everyone = S.students.slice(), name = S.source.label;
     return {
       label: "+ New group from these " + everyone.length,
-      title: "Everyone in " + name + ", once each.",
+      title: (filtered ? "Everyone the filters show in " : "Everyone in ") + name + ", once each.",
       go: function () { newGroupFromStudents(everyone, name); }
     };
   }
