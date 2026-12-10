@@ -193,6 +193,14 @@ Each row: `term`, `termCode`, `crn`, `course`, `courseTitle`, `subjectCode`,
 This is the richest single call on the faculty side — a whole transcript, with
 grades and credits, for one request.
 
+**Check `studentProfile.bannerId` against the student you asked about.** A
+student pane, mostly in groups, has shown another student's schedule. The
+console now refuses an answer that names a different `bannerId`, asks once
+more on its own, and shows an error if the second answer is wrong too. Whether
+Banner itself crosses answers (for instance, when several arrive at once with
+`xyz` handles from student search) **has not been confirmed**. A console-side
+race that could also cause it was fixed at the same time.
+
 ### Meeting times
 
 `sectionDetails/getFacultyMeetingTimes?term=&courseReferenceNumber=` — note **no
