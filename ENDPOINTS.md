@@ -76,7 +76,12 @@ virtualized-grid truncation problem disappear. The envelope is
 ```
 
 Note the **lowercase `l`** in `classlist*` — it does not match the endpoint's own
-camel-cased name. The two arrays are parallel and same-length.
+camel-cased name. The two arrays have been the same length, and have been
+taken to be parallel, but nothing confirms that the detail list follows the
+summary's `sortColumn`. **Join them on `studentPidm` = `pidm`, not on
+position**: paired by position, a detail list out of step gives each student
+a neighbour's pidm, and so a neighbour's `xyz`, history and curriculum under
+their own name. The console logs a row that is out of step when `?debug` is on.
 
 **Summary rows** (identity):
 
@@ -200,6 +205,14 @@ more on its own, and shows an error if the second answer is wrong too. Whether
 Banner itself crosses answers (for instance, when several arrive at once with
 `xyz` handles from student search) **has not been confirmed**. A console-side
 race that could also cause it was fixed at the same time.
+
+Mixed-up records were still reported with that check in place. Two more
+guards followed. Rosters are now joined on pidm (see Rosters). For a student
+from a roster, the record must also include the class they're on the roster
+of (`termCode` and `crn`). A record without it is asked for again on its own.
+If the class is still missing, the record is shown under a warning rather
+than hidden. Which of the three, if any, was the cause in a real session has
+not been seen.
 
 ### Meeting times
 

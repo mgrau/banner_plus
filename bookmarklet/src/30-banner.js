@@ -221,17 +221,34 @@ function fetchRoster(term, crn) {
     .then(function (j) {
       var detail = j.classlistDetail || j.classListDetail || j.data || [];
       var summary = j.classlistSummary || j.classListSummary || [];
-      var n = Math.max(detail.length, summary.length), out = [];
+      /* The two lists are joined by pidm, not by position. The summary is
+       * sorted by name, as asked; nothing says the detail is, and paired by
+       * position a detail out of step gives every student a neighbour's pidm,
+       * and with it the neighbour's xyz, history and curriculum, under their
+       * own name. Position is the fallback only where the summary names no
+       * pidm to join on. */
+      var byPidm = {};
+      detail.forEach(function (d) { if (d && d.pidm != null) byPidm[String(d.pidm)] = d; });
+      var n = summary.length || detail.length, out = [];
       for (var i = 0; i < n; i++) {
-        var d = detail[i] || {}, s = summary[i] || {};
-        var pidm = d.pidm || s.studentPidm || s.pidm;
+        var s = summary[i] || {};
+        var sp = s.studentPidm != null ? s.studentPidm : s.pidm;
+        var d = summary.length ? (sp != null ? byPidm[String(sp)] : detail[i]) || {} : detail[i] || {};
+        if (DEBUG && sp != null && detail[i] && String(detail[i].pidm) !== String(sp))
+          console.warn("[console] classlist detail row " + i + " is not the summary's student");
+        var pidm = sp != null ? sp : d.pidm;
         var pc = d.primaryCurriculum || {};
         var majors = majorsIn(d);
         out.push({
           key: String(pidm || s.bannerId || i),
           uin: s.bannerId || "", pidm: pidm, xyz: pidm ? btoa(String(pidm)) : null,
           raw: s.studentName || "", name: normName(s.studentName || ""),
-          majors: majors.length ? majors : ["Undeclared"],
+          // No curriculum row for this student: "—" has it fetched, where
+          // "Undeclared" would be a claim.
+          majors: majors.length ? majors : d.pidm != null ? ["Undeclared"] : ["—"],
+          // The class they are on the roster of, which their own record must
+          // include; see askHistory.
+          inSection: { term: String(term), crn: String(crn) },
           college: pc.college || "", admit: pc.termAdmit || "",
           standing: s.classDescription || d.classDescription || "",
           confidential: s.confidentialIndicator === true,
@@ -536,8 +553,16 @@ function fetchAdvisors(s, term) {
  *
  * A mismatch is asked once more on its own, after whatever else is in flight,
  * in case Banner was crossing concurrent requests. If that is wrong too, the
- * pane says so instead of drawing it. */
-var historyCache = {}, historyRetries = Promise.resolve();
+ * pane says so instead of drawing it.
+ *
+ * The name on the answer is not enough on its own: the pane went on showing
+ * other students' courses with the check in place. So a student from a roster
+ * is checked against something only their own record can have, the class
+ * they are on the roster of. A record without it is asked again in the same
+ * way. If the second answer still lacks it, it is kept but marked doubtful
+ * (s.historyDoubt), and the pane says so: a registration Banner records oddly
+ * must not hide a student, and a crossed answer must not pass as theirs. */
+var historyCache = {}, historyDoubt = {}, historyRetries = Promise.resolve();
 
 function sameUIN(a, b) {
   return String(a).replace(/^0+/, "") === String(b).replace(/^0+/, "");
@@ -553,29 +578,48 @@ function askHistory(s, term) {
       throw e;
     }
     var grid = (j && j.registrationGrid) || {};
-    rememberCourses((grid.result || []).map(function (c) {
-      return { code: c.course, title: c.courseTitle };
-    }));
-    return (grid.result || []).map(function (c) {
+    var courses = (grid.result || []).map(function (c) {
       return {
         term: c.term, termCode: String(c.termCode || ""), crn: String(c.crn || ""),
         course: c.course, title: c.courseTitle, credits: c.credits,
         status: c.status, midterm: c.midtermGrade, final: c.finalGrade, meetings: []
       };
     });
+    var sec = s.inSection;
+    if (sec && !courses.some(function (c) { return c.termCode === sec.term && c.crn === sec.crn; })) {
+      var miss = new Error("Banner's record for this student doesn't include their own class");
+      miss.wrongStudent = true;
+      miss.courses = courses;
+      throw miss;
+    }
+    // Only an answer that passed is allowed to teach the course suggestions.
+    rememberCourses(courses.map(function (c) { return { code: c.course, title: c.title }; }));
+    return courses;
   });
 }
 
 function fetchHistory(s, term) {
   if (s.history) return Promise.resolve(s.history);
-  if (historyCache[s.xyz]) { s.history = historyCache[s.xyz]; return Promise.resolve(s.history); }
+  // No handle, no cache: every student without one would share the entry.
+  if (s.xyz && historyCache[s.xyz]) {
+    s.history = historyCache[s.xyz];
+    s.historyDoubt = historyDoubt[s.xyz] || null;
+    return Promise.resolve(s.history);
+  }
+  s.historyDoubt = null;
   return askHistory(s, term).catch(function (e) {
     if (!e.wrongStudent) throw e;
     var again = historyRetries.then(function () { return askHistory(s, term); });
     historyRetries = again.catch(function () {});
     return again;
+  }).catch(function (e) {
+    if (!e.courses) throw e;
+    s.historyDoubt = "This record doesn't include " + s.inSection.crn +
+      ", the class this student came from, even when asked again on its own. " +
+      "It may belong to someone else: check it in Banner before relying on it.";
+    return e.courses;
   }).then(function (courses) {
-    historyCache[s.xyz] = courses;
+    if (s.xyz) { historyCache[s.xyz] = courses; historyDoubt[s.xyz] = s.historyDoubt; }
     s.history = courses;
     return courses;
   });

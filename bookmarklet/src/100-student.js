@@ -405,6 +405,11 @@ function focusStudent(s) {
       showRight(out);
       return;
     }
+    if (s.historyDoubt)
+      out.push(el("div", { text: s.historyDoubt, "data-bc-doubt": "1", style: {
+        color: "#b3261e", background: "#fdecea", border: "1px solid #f5c2bd",
+        borderRadius: "6px", padding: "6px 8px", fontSize: "12px", lineHeight: "1.45",
+        margin: "0 0 10px" } }));
     out.push(majorHistoryBox(s));
 
     var now = (s.history || []).filter(function (c) { return c.termCode === curTerm(); });
