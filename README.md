@@ -30,7 +30,8 @@ Or switch to a table — sortable, with resizable columns — when you are readi
 rather than recognising.
 Shift-click more classes or groups in the sidebar to see them as one roster,
 each student once, with the table saying which of them each came from.
-Under **Filter**, narrow any of these by the academic year a student matriculated (Fall 2024
+Under **Filter**, narrow any of these by major (a double major counts under
+both), by the academic year a student matriculated (Fall 2024
 through Summer 2025 is 2024–25), by the term they were admitted in, or by
 the courses they are registered for this term, withdrawals included, or the
 courses they have never registered for in any term. The course lists have a

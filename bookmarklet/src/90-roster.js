@@ -370,7 +370,7 @@ function renderMain() {
     fb.style.color = "#1d5fae";
     fb.style.background = "#e7f0fd";
   }
-  fb.title = filterShown ? "Hide the filters" : "Filter by matriculation, admit term or courses";
+  fb.title = filterShown ? "Hide the filters" : "Filter by major, matriculation, admit term or courses";
   fb.onclick = function () {
     filterShown = !filterShown;
     filterOpen = null;

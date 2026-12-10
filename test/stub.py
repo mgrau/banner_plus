@@ -106,7 +106,9 @@ STUDENTS = {
                "email": "jsmit002@odu.edu", "confidential": True},
     "900003": {"uin": "01234569", "name": "O'BRIEN, MARY-JO", "major": "Physics",
                "college": "Sciences", "admit": "Spring 2025", "standing": "Sophomore",
-               "email": "mobri003@odu.edu", "confidential": False},
+               "email": "mobri003@odu.edu", "confidential": False,
+               # A double major: Banner sends the second as its own curriculum.
+               "second": "Mathematics"},
     # Not in any of "my" sections: only reachable by UIN, which is what a group is.
     "900004": {"uin": "01234570", "name": "NGUYEN, LINH", "major": "Chemistry",
                "college": "Sciences", "admit": "Fall 2025", "standing": "Freshman",
@@ -371,7 +373,8 @@ def curriculum(pidm: str) -> dict:
     s = STUDENTS[pidm]
     return {"primaryCurriculum": {"majorFieldsOfStudy": [{"major": s["major"]}],
                                   "college": s["college"], "termAdmit": s["admit"]},
-            "secondaryCurricula": []}
+            "secondaryCurricula": [{"majorFieldsOfStudy": [{"major": s["second"]}]}]
+                                  if s.get("second") else []}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):

@@ -154,6 +154,20 @@ function admitTerm(admit) {
 /* history: the field needs each student's registration history, which a
  * roster does not carry; the view fetches it the first time it is asked. */
 var FILTER_FIELDS = [
+  /* Every major, a double major's second included, so ticking Physics keeps
+   * someone whose Physics is the secondary curriculum. "—" is the placeholder
+   * a group member carries until a lookup answers, which is not a major. */
+  { key: "major", label: "Major",
+    values: function (s) {
+      var seen = {}, out = [];
+      (s.majors || []).forEach(function (m) {
+        if (!m || m === "—" || seen[m]) return;
+        seen[m] = 1;
+        out.push(m);
+      });
+      return out.length ? out : [UNKNOWN];
+    },
+    order: function (a, b) { return a.localeCompare(b); } },
   { key: "year", label: "Matriculated",
     values: function (s) { return [academicYear(s.admit) || UNKNOWN]; },
     order: function (a, b) { return b.localeCompare(a); } },
