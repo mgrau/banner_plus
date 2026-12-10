@@ -1035,6 +1035,42 @@ CHECKS = [
       return true;
     """),
 
+    ("a record named only by name is still checked against the student", r"""
+      // The UIN check alone skipped an answer with no bannerId, and drew it.
+      await openFall101();
+      await fetch("/profile-name-only");
+      await fetch("/cross-history");
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("the pane to finish", () => !/Loading record/.test(text(rightPane())), 9000);
+      if (/MATH 211/.test(text(rightPane()))) return "Jane's record is drawn as John's";
+      await waitFor("John's own schedule", () => containing("tr", "PHYS 420", rightPane()).length, 9000);
+      return true;
+    """),
+
+    ("a record named only by name that stays wrong says so", r"""
+      await openFall101();
+      await fetch("/profile-name-only");
+      await fetch("/cross-history?n=2");
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("the pane to finish", () => !/Loading record/.test(text(rightPane())), 9000);
+      const t = text(rightPane());
+      if (!/different student's record/.test(t)) return "no error shown: " + t.slice(0, 300);
+      if (/MATH 211|Transcript/.test(t)) return "a record was drawn anyway";
+      return true;
+    """),
+
+    ("a name in another form still fits, and a classmate's doesn't", r"""
+      const fits = [["Mary-Jo O'Brien", "O'BRIEN, MARY-JO", true],
+                    ["O'Brien, Mary Jo", "O'BRIEN, MARY-JO", true],
+                    ["Bill Van Der Berg", "VAN DER BERG, WILLIAM", true],
+                    ["JANE A DOE", "DOE, JANE A", true],
+                    ["Smith, John", "DOE, JANE A", false],
+                    ["Jane Berg", "VAN DER BERG, WILLIAM", false]];
+      for (const [answer, raw, want] of fits)
+        if (nameFits(answer, { raw: raw }) !== want) return answer + " against " + raw + " gave " + !want;
+      return true;
+    """),
+
     ("a record with the right name but somebody else's courses is asked again", r"""
       // Mary-Jo's record has her PHYS 101 in it. The crossed answer is Jane's
       // courses under Mary-Jo's name, which also has PHYS 101, so the class
@@ -1901,6 +1937,7 @@ CHECKS = [
 # These checks reach into the console's own scope, which a bookmarklet
 # does not expose. They run with the IIFE opened up; see harness().
 INTERNAL = {"a term is current until a few days after its exams",
+            "a name in another form still fits, and a classmate's doesn't",
             "printed photo roster fits and carries a legend",
             "printed free-time sheet names who was left out",
             "the slider sets how many faces reach a printed row",
@@ -1964,7 +2001,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -2005,6 +2042,7 @@ def run_one(srv, url: str, timeout: int = 45) -> tuple[bool, str]:
     srv.history_slow = None
     srv.grid_crossed = 0
     srv.roster_shuffled = False
+    srv.profile_name_only = False
     srv.hits.clear()
     srv.navs.clear()
     profile = Path(tempfile.mkdtemp(prefix="bp-chrome-"))
@@ -2059,7 +2097,7 @@ def main() -> int:
             if internal:
                 script = ("const {S, el, hydrate, curTerm, currentTerm, photoRosterDoc, "
                           "freeTimeDoc, plannerLink, parsePathways, pathwayStatus, "
-                          "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies} = window.__bp;\n") + script
+                          "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

@@ -568,11 +568,38 @@ function sameUIN(a, b) {
   return String(a).replace(/^0+/, "") === String(b).replace(/^0+/, "");
 }
 
+/* Whether the name Banner put on an answer can be this student's.
+ *
+ * The surname decides: every word of it must appear in the answer's name.
+ * That catches a classmate's record, the mix-up that was seen, and lets
+ * through what differs between two correct names: order ("Last, First" or
+ * "First Last"), case, a middle name, a preferred first name. Two classmates
+ * who share a surname are not told apart here; the UIN check is what does
+ * that, when Banner sends one. Nothing to compare is not a mismatch. */
+function nameTokens(t) {
+  return String(t || "").toLowerCase().split(/[^a-z\u00c0-\u024f]+/)
+    .filter(function (x) { return x.length > 1; });
+}
+function nameFits(answer, s) {
+  var have = nameTokens(answer), last = nameTokens(splitName(s).last);
+  if (!have.length || !last.length) return true;
+  return last.every(function (t) { return have.indexOf(t) >= 0; });
+}
+
 function askHistory(s, term) {
   return postJSON("registrationHistory/fetchRegistrationHistory",
     { term: term, xyz: s.xyz }).then(function (j) {
-    var who = j && j.studentProfile && j.studentProfile.bannerId;
-    if (who && s.uin && !sameUIN(who, s.uin)) {
+    /* Checked against both the UIN and the name. The check used to read
+     * bannerId alone, and skip itself when that was missing, so an answer
+     * that named its student only by name was never checked at all. */
+    var p = (j && j.studentProfile) || {};
+    var who = p.bannerId || p.bannerID || p.studentId || "";
+    var nm = p.name || p.fullName || p.displayName ||
+      [p.firstName, p.lastName].filter(Boolean).join(" ");
+    if (DEBUG) console.log("[console] history answer: UIN " + (who ? "checked" : "absent") +
+      ", name " + (nm ? "checked" : "absent") + "; studentProfile has " +
+      Object.keys(p).join(", "));
+    if ((who && s.uin && !sameUIN(who, s.uin)) || (nm && !nameFits(nm, s))) {
       var e = new Error("Banner answered with a different student's record");
       e.wrongStudent = true;
       throw e;
