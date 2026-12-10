@@ -51,8 +51,8 @@ request from a feature branch straight into `main`.
 You don't need a second bookmark:
 
 - **Settings switch.** Open Banner Plus, click ⚙, and tick **Use the testing
-  version**. It switches at once, shows a yellow **TESTING** badge in the
-  toolbar, and stays on until you untick it. The choice is saved per browser
+  version**. It switches at once, turns the toolbar coral with a
+  **TESTING VERSION** badge, and stays on until you untick it. The choice is saved per browser
   and per Banner host.
 - **A dedicated bookmark**, if you'd rather keep both side by side: install it
   from <https://mgrau.github.io/banner_plus/testing/>.
