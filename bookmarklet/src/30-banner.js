@@ -135,7 +135,10 @@ function warmUp() {
 }
 
 function fetchMySections(term) {
-  return warmUp().then(function () { return courseListOnce(term); });
+  return warmUp().then(function () { return courseListOnce(term); }).then(function (secs) {
+    rememberCourses(secs.map(function (x) { return { code: x.subj + " " + x.num, title: x.title }; }));
+    return secs;
+  });
 }
 
 function courseListOnce(term) {
@@ -550,6 +553,9 @@ function askHistory(s, term) {
       throw e;
     }
     var grid = (j && j.registrationGrid) || {};
+    rememberCourses((grid.result || []).map(function (c) {
+      return { code: c.course, title: c.courseTitle };
+    }));
     return (grid.result || []).map(function (c) {
       return {
         term: c.term, termCode: String(c.termCode || ""), crn: String(c.crn || ""),

@@ -45,6 +45,54 @@ history laid out as a transcript — seasons across, academic years down, newest
 first. With it open, the up and down arrow keys step to the previous and next
 student in the roster, in the order shown.
 
+**Pathways**, for advising errors. Advising errors are rarely a wrong course.
+They are usually a right course not taken: a student who passed Calculus I and
+wasn't put in Physics I. A pathway is a department's course sequence, typed
+once under Settings → Pathways:
+
+```
+pathway Physics majors
+grade C
+MATH 102M | MATH 103M
+MATH 162M                        after MATH 102M
+MATH 163 | MATH 166              after MATH 162M
+MATH 211                         after MATH 163
+MATH 212                         after MATH 211
+PHYS 261 | PHYS 226 | PHYS 231?  after MATH 211 (same term)
+PHYS 262 | PHYS 227 | PHYS 232?  after PHYS 261, MATH 212
+```
+
+`|` separates courses that count the same, `?` marks one that counts but isn't
+the one to steer students to, `after` lists the prerequisites, and `(same term)`
+allows one taken alongside, as with an override. PHYS 261 matches Banner's
+PHYS 261N. Nothing about any department is built in: this is text, and a
+department shares its pathway by pasting it. It is kept in this browser's
+localStorage, like groups.
+
+As you type, the editor suggests courses by code ("PHYS 26") or by a word of
+the title ("calc"). Banner gives faculty no catalogue to search, so the
+suggestions are the courses the console has seen: your sections and every
+registration history it has loaded. They are remembered between visits, as
+codes and titles only.
+
+Each pathway becomes a filter and a table column. Students are judged on their
+registrations for the term shown:
+
+- **Off track**: registered for nothing on the pathway.
+- **Behind**: passed the prerequisites for a step and not taking it.
+- **On track** or **Complete**.
+- Flagged **Not preferred** (in a `?` course), **Retaking**, or **Could add
+  (same term)**.
+
+Earlier terms with no grade yet count as passed, so in October you can select
+Spring and see who is set up for it. Passing or being registered for a course
+counts as having its prerequisites. That covers placement and AP or transfer
+credit, which aren't in the registration history.
+
+**Pathway report** prints this for the selected students, or everyone shown,
+grouped by how far along they are, with the problems first. Print it, or save
+it as a PDF from the print dialog.
+
 **Shared free time.** Select any set of students and get a heatmap of when they
 are collectively not in class, with the best windows listed. Pointed at a class
 roster it answers the question office hours are really asking. Hovering a slot
@@ -143,11 +191,13 @@ function — so an editor can parse one without the rest, but only the bundle ru
 | `20-api` | headers, the `/ssb` prefix resolver, GET and POST |
 | `30-banner` | one function per endpoint; no DOM |
 | `40-domain` | categories, GPA arithmetic, the free/busy map |
+| `45-pathway` | course sequences, and where a student stands on one |
 | `50-print` | the photo roster and free-time sheets |
 | `55-planner` | building a semester-planner import link |
 | `60-groups` | artificial classes, stored in localStorage |
 | `65-bridge` | on the student host, the whole program: reads the registrar's GPA for the console |
 | `70-shell` | the overlay: toolbar, progress, drawer, panes |
+| `75-pathways` | the pathway editor, opened from Settings |
 | `80-sidebar` | sections and groups, and the group editor |
 | `90-roster` | the middle pane, as photos or as a table |
 | `100-student` | the student pane and the transcript grid |

@@ -24,6 +24,27 @@ function printPhotoRoster() {
   });
 }
 
+/* The registrations come first, and they can take a while for a class of
+ * eighty, so the window opens at the click and the sheet arrives in it. */
+function printPathwayReport() {
+  var group = selectedStudents();
+  var need = group.filter(function (s) { return !s.history && !s.historyError; });
+  var w = null;
+  if (need.length) {
+    w = window.open("", "_blank");
+    if (!w) { alert("Popup blocked — allow popups for this site."); return; }
+    try { w.document.write("<p style='font:14px sans-serif'>Loading registrations…</p>"); } catch (e) {}
+    taskBegin("Loading registrations… 0/" + need.length);
+  }
+  hydrate(need, curTerm(), function (d, t) {
+    prog("Loading registrations… " + d + "/" + t, d, t);
+  }).then(function () {
+    openDoc(pathwayReportDoc(group, pathways(), curTerm(), curLabel(), S.source.label), true, w);
+    idle("Pathway report: " + group.length + " student" + (group.length === 1 ? "" : "s"));
+    if (need.length) renderMain();
+  });
+}
+
 function setStudents(list, label, source, emptyMessage) {
   photoDiag = { tried: 0, ok: 0, noId: 0, lastURL: null, lastStatus: null, lastType: null };
   S.everyone = S.students = list; S.sel = {}; S.focus = null; S.source = source;

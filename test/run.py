@@ -427,6 +427,121 @@ CHECKS = [
       return true;
     """),
 
+    ("a pathway judges a term by what was passed and what is being taken", r"""
+      const text = [
+        "pathway Physics", "grade C",
+        "MATH 162M",
+        "MATH 163 | MATH 166             after MATH 162M",
+        "MATH 211                        after MATH 163",
+        "MATH 212                        after MATH 211",
+        "PHYS 261 | PHYS 226 | PHYS 231? after MATH 211 (same term)",
+        "PHYS 262 | PHYS 227 | PHYS 232? after PHYS 261, MATH 212"].join("\n");
+      const parsed = parsePathways(text);
+      if (parsed.errors.length) return "errors: " + JSON.stringify(parsed.errors);
+      const pw = parsed.pathways[0];
+      if (pw.name !== "Physics" || pw.steps.length !== 6) return "parsed: " + JSON.stringify(pw);
+
+      // Judged in Spring (202620); Fall (202610) is before it.
+      const row = (t, course, final, status) =>
+        ({ termCode: t, course, final: final || "", status: status || "" });
+      const judge = (h) => pathwayStatus(pw, h, "202620");
+      const cases = [
+        ["passed Calculus I, in Calculus II and not Physics I",
+         [row("202610", "MATH 211", "C"), row("202620", "MATH 212")],
+         "Behind", /not in PHYS 261 \/ PHYS 226/],
+        // Banner's PHYS 231N is the 231 the pathway names.
+        ["in the course that counts but is not preferred",
+         [row("202610", "MATH 211", "B"), row("202620", "PHYS 231N"), row("202620", "MATH 212")],
+         "On track,Not preferred", /in PHYS 231 rather than PHYS 261/],
+        // Calculus I still in progress counts as passed for the next term.
+        ["Calculus I under way, Physics I and Calculus II next",
+         [row("202610", "MATH 211"), row("202620", "PHYS 261N"), row("202620", "MATH 212")],
+         "On track", null],
+        ["in Calculus I, Physics I possible alongside",
+         [row("202610", "MATH 163", "A"), row("202620", "MATH 211")],
+         "On track,Could add (same term)", /could add PHYS 261/],
+        ["registered for nothing on it",
+         [row("202610", "MATH 162M", "B"), row("202620", "ENGL 110C")],
+         "Off track", /last reached MATH 162M/],
+        ["C- is not a pass, so Calculus I again",
+         [row("202610", "MATH 211", "C-"), row("202620", "MATH 211")],
+         "On track,Retaking,Could add (same term)", /retaking MATH 211/],
+        // Placed into Calculus I: no precalculus anywhere, and no complaint.
+        ["placed straight into Calculus I",
+         [row("202620", "MATH 211")], "On track,Could add (same term)", null],
+        // AP calculus is not in the history; being in Physics I says it happened.
+        ["in Physics I and Calculus II with no calculus on record",
+         [row("202620", "PHYS 261"), row("202620", "MATH 212")], "On track", null],
+        ["withdrawn from the only course this term",
+         [row("202610", "MATH 162M", "A"), row("202620", "MATH 163", "W", "Withdrawn")],
+         "Off track", null],
+        ["passed Physics II",
+         [row("202610", "PHYS 262", "B")], "Complete", null],
+        // A later term does not count towards this one.
+        ["registered next year but not this term",
+         [row("202610", "MATH 211", "A"), row("202710", "PHYS 261")], "Off track", null]];
+      for (const [what, h, want, note] of cases) {
+        const r = judge(h);
+        if (r.statuses.join() !== want) return what + ": " + r.statuses.join() + " · " + r.notes.join("; ");
+        if (note && !note.test(r.notes.join("; "))) return what + ": notes say " + r.notes.join("; ");
+      }
+
+      const bad = parsePathways("grade Q\nMATH 211\nPHYS 261 after MATH 999\nhello there");
+      const lines = bad.errors.map((e) => e.line).join();
+      if (lines !== "1,3,4") return "errors on lines " + lines + ": " + JSON.stringify(bad.errors);
+      return true;
+    """),
+
+    ("a pathway from Settings is a table column and a filter", r"""
+      await booted();
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      if (!/Pathways/.test(text(drawer())) || !/None yet/.test(text(drawer())))
+        return "drawer: " + text(drawer()).slice(0, 300);
+      click(byText("button", "Edit pathways…", drawer()));
+      const area = await waitFor("the editor", () => document.querySelector("#bc-app textarea"));
+      const card = area.parentNode;
+      const typed = (v) => { area.value = v; area.dispatchEvent(new Event("input")); };
+      typed("pathway Test ladder\nMATH 211\nPHYS 101 | PHYS 226?  after MATH 211 (same term)\n" +
+            "PHYS 232 after MATH 211\nPHYS 420 after PHYS 232, PHYS 999");
+      await waitFor("the error", () => /Line 5: "PHYS 999" is not on an earlier line/.test(text(card)));
+      typed(area.value.replace(", PHYS 999", ""));
+      await waitFor("a clean read", () => /Test ladder: 4 steps, passing at C/.test(text(card)) &&
+        !/Line/.test(text(card)));
+      click(byText("button", "Save pathways", card));
+      await waitFor("the editor closed", () => !document.querySelector("#bc-app textarea"));
+
+      await openFall101();
+      if (!byText("button", "Pathway report", main())) return "no Pathway report button";
+      click(byText("button", "Table", main()));
+      const cell = (who) => {
+        const tr = $$("tr", main()).filter((r) => who.test(text(r)))[0];
+        return tr && text(tr.children[tr.children.length - 2]);
+      };
+      // The table fetches the registrations the column needs by itself.
+      await waitFor("the column filled", () => /Behind/.test(cell(/Jane A Doe/) || ""), 9000);
+      if (!byText("th", "Test ladder", main()) && !containing("th", "Test ladder", main()).length)
+        return "no Test ladder column";
+      const want = {
+        "Jane": [/Jane A Doe/, /^Behind · not in PHYS 420$/],
+        "John": [/John Smith/, /^On track, Not preferred · in PHYS 226 rather than PHYS 101$/],
+        "Mary-Jo": [/Mary-Jo/, /^Behind · not in PHYS 232$/]};
+      for (const k in want)
+        if (!want[k][1].test(cell(want[k][0]))) return k + ": " + cell(want[k][0]);
+
+      click(byText("button", "Filter", main()));
+      const chip = await waitFor("the pathway chip", () => containing("button", "Test ladder", main())[0]);
+      click(chip);
+      const menuRows = () => $$("label", main()).filter((l) => l.querySelector('input[type="checkbox"]'));
+      await waitFor("the status menu", () => menuRows().length === 3);
+      const opts = menuRows().map(text).join(" | ");
+      if (opts !== "Behind2 | Not preferred1 | On track1") return "statuses: " + opts;
+      click(menuRows()[0].querySelector("input"));
+      await waitFor("two behind", () => $$("tr", main()).length === 3);
+      if (/John Smith/.test(text(main().querySelector("table")))) return "John is not behind";
+      return true;
+    """),
+
     ("filter by what a student is registered for this term", r"""
       await openFall101();
       const chip = () => containing("button", "Registered in Fall 2026", main())[0];
@@ -1256,6 +1371,79 @@ CHECKS = [
       return true;
     """),
 
+    ("the pathway editor suggests courses the console has seen", r"""
+      await openFall101();
+      // Load the histories, which is where most courses come from.
+      click(byText("button", "Filter", main()));
+      click(await waitFor("the course chip", () => containing("button", "Registered in", main())[0]));
+      await waitFor("histories", () => containing("label", "PHYS 420", main()).length, 9000);
+      document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+
+      click(containing("button", "⚙")[0]);
+      click(await waitFor("the editor button", () => byText("button", "Edit pathways…", drawer())));
+      const area = await waitFor("the editor", () => document.querySelector("#bc-app textarea"));
+      const box = area.nextElementSibling;
+      const type = (v) => {
+        area.value = v; area.selectionStart = area.selectionEnd = v.length;
+        area.dispatchEvent(new Event("input"));
+      };
+      const key = (k) => area.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+      const shown = () => box.style.display !== "none" ? $$("b", box).map(text) : [];
+
+      // The pathway's name is not a course, even when it looks like one.
+      type("pathway Phys");
+      if (shown().length) return "suggested on the name line: " + shown().join();
+      // By code, in course order; PHYS 101 and 226 are sections, 232 and 420 histories.
+      type("pathway Test\nPHYS 2");
+      await waitFor("code suggestions", () => shown().length);
+      if (shown().join() !== "PHYS 226,PHYS 232") return "PHYS 2 suggests " + shown().join();
+      key("ArrowDown"); key("Tab");
+      if (area.value !== "pathway Test\nPHYS 232") return "after Tab: " + JSON.stringify(area.value);
+      if (shown().length) return "the list stayed open after taking one";
+      // By a word of the title, after the prerequisite keyword.
+      type(area.value + " after quant");
+      await waitFor("title suggestions", () => shown().length);
+      if (shown().join() !== "PHYS 420") return "quant suggests " + shown().join();
+      if (!/Quantum Mechanics/.test(text(box))) return "no title: " + text(box);
+      key("Enter");
+      if (!/after PHYS 420$/.test(area.value)) return "after Enter: " + JSON.stringify(area.value);
+      // Escape closes the list first, and the editor only on a second press.
+      type(area.value + "\nMATH 2");
+      await waitFor("MATH suggestions", () => shown().length);
+      key("Escape");
+      if (shown().length || !document.querySelector("#bc-app textarea")) return "Escape did the wrong thing";
+      key("Escape");
+      await waitFor("the editor closed", () => !document.querySelector("#bc-app textarea"));
+
+      // Kept for next time, and nothing in it but courses.
+      const kept = JSON.parse(localStorage.getItem("banner_console_courses") || "{}");
+      if (!("PHYS 420" in kept)) return "not remembered: " + Object.keys(kept).join();
+      if (Object.keys(kept).some((k) => !/^[A-Z]{2,5} \d{3,4}[A-Z]{0,2}$/.test(k)))
+        return "kept something that is not a course: " + Object.keys(kept).join();
+      return true;
+    """),
+
+    ("the pathway report groups students by how far along they are", r"""
+      await openFall101();
+      await hydrate(S.students, curTerm());
+      const list = parsePathways("pathway Test ladder\nMATH 211\n" +
+        "PHYS 101 | PHYS 226?  after MATH 211 (same term)\nPHYS 232 after MATH 211\n" +
+        "PHYS 420 after PHYS 232").pathways;
+      const html = pathwayReportDoc(S.students, list, curTerm(), "Fall 2026", "PHYS 101");
+      if (!/size:letter landscape/.test(html)) return "not landscape";
+      if (!/<b style="color:#a15c00">2<\/b> Behind/.test(html)) return "no count of two behind";
+      // Furthest first: John reached PHYS 420, Jane PHYS 232, Mary-Jo PHYS 101.
+      const order = ["Reached PHYS 420 (1)", "John Smith", "Reached PHYS 232 (1)", "Jane A Doe",
+                     "not in PHYS 420", "Reached PHYS 101 (1)", "Mary-Jo O&#39;Brien|Mary-Jo O'Brien"];
+      let at = 0;
+      for (const w of order) {
+        const i = Math.max(...w.split("|").map((x) => html.indexOf(x, at)));
+        if (i < at) return "out of order at " + w;
+        at = i;
+      }
+      return true;
+    """),
+
     ("clicked away from the class list, it wakes the app up", r"""
       // Started on /menu: no synchronizer token in the page, and the stub
       // answers courseList 401 until the class-list page has been served.
@@ -1283,7 +1471,9 @@ INTERNAL = {"a term is current until a few days after its exams",
             "printed free-time sheet names who was left out",
             "the slider sets how many faces reach a printed row",
             "the planner link carries the whole record in its fragment",
-            "a slow record does not land in the pane of the student clicked after it"}
+            "a slow record does not land in the pane of the student clicked after it",
+            "a pathway judges a term by what was passed and what is being taken",
+            "the pathway report groups students by how far along they are"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -1339,7 +1529,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -1431,7 +1621,8 @@ def main() -> int:
             srv.console_js = harness(js, internal)
             if internal:
                 script = ("const {S, el, hydrate, curTerm, currentTerm, photoRosterDoc, "
-                          "freeTimeDoc, plannerLink} = window.__bp;\n") + script
+                          "freeTimeDoc, plannerLink, parsePathways, pathwayStatus, "
+                          "pathwayReportDoc} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

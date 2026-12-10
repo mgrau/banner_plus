@@ -213,7 +213,7 @@ var FILTER_FIELDS = [
 ];
 
 function filterField(key) {
-  return FILTER_FIELDS.filter(function (f) { return f.key === key; })[0];
+  return filterFields().filter(function (f) { return f.key === key; })[0];
 }
 
 // Unknown and its kin sort last, whatever the field's own order.
@@ -233,10 +233,12 @@ function filterOptions(students, field, termCode) {
   }).map(function (v) { return { value: v, n: n[v] }; });
 }
 
-// filter is {fieldKey: {value: true}}; a field with nothing ticked is no filter.
+/* filter is {fieldKey: {value: true}}; a field with nothing ticked is no
+ * filter. Nor is one that no longer exists: a pathway renamed or deleted in
+ * Settings while its filter was on. */
 function filterActive(filter) {
   return Object.keys(filter || {}).filter(function (k) {
-    return Object.keys(filter[k]).length > 0;
+    return Object.keys(filter[k]).length > 0 && !!filterField(k);
   });
 }
 

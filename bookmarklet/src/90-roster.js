@@ -98,7 +98,7 @@ function selectedStudents() {
  * them. The button counts the filters that are on, so a hidden filter never
  * looks like the whole roster.
  *
- * Opened, a row of buttons, one per field in FILTER_FIELDS. Each
+ * Opened, a row of buttons, one per field in filterFields(). Each
  * opens a short list of the values that occur in this view, with how many
  * students hold each, so there is nothing to type and no value to guess that
  * matches nobody. The counts are over the whole view rather than what the
@@ -129,8 +129,13 @@ function applyFilters() {
  * the roster loads: most views never ask, and eighty histories to show one
  * face would be slow for no reason. Once fetched it is cached per student. */
 function loadFilterHistories() {
-  var need = S.everyone.filter(function (s) { return !s.history && !s.historyError; });
+  // Asked once each: the table asks on every draw, and a student whose
+  // answer came back with neither a history nor an error must not loop it.
+  var need = S.everyone.filter(function (s) {
+    return !s.history && !s.historyError && !s.historyAsked;
+  });
   if (!need.length || filterLoading) return;
+  need.forEach(function (s) { s.historyAsked = true; });
   var mine = S.everyone;
   filterLoading = { d: 0, t: need.length };
   taskBegin("Loading registrations… 0/" + need.length);
@@ -152,7 +157,7 @@ function filterBar() {
   var bar = el("div", { "data-bc-filter": "1", style: {
     display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap",
     margin: "-2px 0 10px", fontSize: "12px" } });
-  FILTER_FIELDS.forEach(function (f) {
+  filterFields().forEach(function (f) {
     var picked = Object.keys(S.filter[f.key] || {});
     var on = picked.length > 0;
     var wrap = el("div", { style: { position: "relative" } });
@@ -388,6 +393,12 @@ function renderMain() {
   // menu of things that cannot happen.
   if (S.students.length) {
     [all, none, sched, pr].forEach(function (b) { acts.appendChild(b); });
+    if (pathways().length) {
+      var rep = btn("Pathway report");
+      rep.title = "Where the selected students (or everyone shown) stand on each pathway, to print or save as PDF";
+      rep.onclick = printPathwayReport;
+      acts.appendChild(rep);
+    }
   }
   head.appendChild(acts);
   main.appendChild(head);
@@ -517,7 +528,10 @@ function saveColW() {
 var COLW_DEFAULT = { name: 190, uin: 92, majors: 210, standing: 95, admit: 100, email: 190, from: 200 };
 var SEL_W = 30, PIC_W = 38;        // the two fixed leading columns
 
-function widthOf(key) { return colW[key] || COLW_DEFAULT[key] || 120; }
+// A pathway column carries a sentence, so it starts wide.
+function widthOf(key) {
+  return colW[key] || COLW_DEFAULT[key] || (/^pw:/.test(key) ? 300 : 120);
+}
 
 function tableWidth(COLS) {
   return COLS.reduce(function (a, c) { return a + widthOf(c.key); }, SEL_W + PIC_W);
@@ -580,6 +594,29 @@ function studentTable() {
   // is often the reason for looking at several at once.
   if (S.source.kind === "multi")
     COLS.push({ key: "from", label: "In", get: function (s) { return (s.from || []).join(", "); } });
+  /* A column per pathway. It needs registrations, which a class roster does
+   * not carry, so the table asks for them: somebody who has defined a pathway
+   * and is reading a table wants that column filled, not a click to fill it.
+   * The photo grid does not ask. */
+  var term = curTerm();
+  pathways().forEach(function (pw) {
+    var memo = {};
+    function result(s) {
+      if (!s.history) return null;
+      return memo[s.key] || (memo[s.key] = pathwayStatus(pw, s.history, term));
+    }
+    COLS.push({ key: "pw:" + pw.name, label: pw.name,
+      get: function (s) {
+        var r = result(s);
+        return r ? pathwaySummary(r) : s.historyError ? NO_RECORD : filterLoading ? "…" : "";
+      },
+      cmp: function (a, b) {
+        var x = result(a), y = result(b);
+        if (!x || !y) return (x ? -1 : 0) + (y ? 1 : 0);
+        return pathwayCompare(x, y);
+      } });
+  });
+  if (pathways().length) loadFilterHistories();
   var col = COLS.filter(function (c) { return c.key === tableSort.col; })[0] || COLS[0];
   // Every column is text. numeric:true keeps UINs and "2Y"-style values in
   // human order rather than lexical. Name brings its own comparison, because

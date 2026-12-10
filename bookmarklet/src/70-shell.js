@@ -218,6 +218,8 @@ drawer.appendChild(setting(channelBox, "Use the testing version",
     if (channelBox.checked !== TESTING) loadBuild(channelBox.checked);
   }));
 
+drawer.appendChild(pathwaySettings());
+
 var resetW = el("button", { text: "Reset table column widths", style: {
   width: "100%", marginTop: "12px", padding: "7px", borderRadius: "6px",
   border: "1px solid #c7d0dd", background: "#fff", color: "#41556f",
