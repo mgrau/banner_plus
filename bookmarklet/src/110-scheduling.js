@@ -139,7 +139,7 @@ function openScheduling() {
       satLbl.appendChild(sb); satLbl.appendChild(document.createTextNode("include Saturday"));
       out.push(satLbl);
 
-      var pb = btn("Print free-time sheet", true);
+      var pb = withIcon(btn("Print free-time sheet", true), ICONS.print);
       pb.style.width = "100%"; pb.style.marginTop = "8px";
       pb.onclick = function () {
         openDoc(freeTimeDoc(group, curTerm(), curLabel(), nDays), true);

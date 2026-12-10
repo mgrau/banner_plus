@@ -358,6 +358,18 @@ CHECKS = [
       return true;
     """),
 
+    ("the roster's buttons carry an icon beside their words", r"""
+      await openFall101();
+      const plain = ["Photos", "Table", "Filter", "Select all", "Clear", "Scheduling"]
+        .filter((t) => { const b = byText("button", t, main()); return !b || !b.querySelector("svg"); });
+      if (plain.length) return "no icon on: " + plain.join(", ");
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      if (!byText("button", "Columns", main()).querySelector("svg")) return "no icon on Columns";
+      click(byText("button", "Photos", main()));
+      return true;
+    """),
+
     ("up and down step through student records in the order shown", r"""
       await openFall101();
       const key = (k, extra) => document.body.dispatchEvent(new KeyboardEvent("keydown",
