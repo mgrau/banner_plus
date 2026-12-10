@@ -26,12 +26,14 @@
  *   20-api          headers, the /ssb prefix resolver, GET and POST
  *   30-banner       one function per endpoint; no DOM
  *   40-domain       categories, GPA arithmetic, the free/busy map
+ *   45-pathway      course sequences, and where a student stands on one
  *   50-print        the photo roster and free-time sheets
  *   55-planner      building a semester-planner import link
  *   60-groups       artificial classes, stored in localStorage
  *   65-bridge       on the student host, the whole program: reads the
  *                   registrar's GPA for the console in the other tab
  *   70-shell        the overlay: toolbar, progress, drawer, panes
+ *   75-pathways     the pathway editor, opened from Settings
  *   80-sidebar      sections and groups, and the group editor
  *   90-roster       the middle pane, as photos or as a table
  *   100-student     the student pane and the transcript grid

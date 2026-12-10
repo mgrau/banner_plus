@@ -140,16 +140,22 @@ function freeTimeDoc(students, termCode, termLabel, nDays) {
  * actually rendered. Printing immediately after window.open prints a blank
  * page — the document has not parsed yet — so this waits for readyState.
  * The blob is same-origin, so reaching into the new window is allowed. */
-function openDoc(html, andPrint) {
+/* into: a window opened earlier, at the click. A sheet that has to fetch
+ * first would otherwise open after the click is over, and the browser blocks
+ * a window that no click opened. */
+function openDoc(html, andPrint, into) {
   var url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
-  var w = window.open(url, "_blank");
+  var w = into || window.open(url, "_blank");
   if (!w) { alert("Popup blocked — allow popups for this site."); return null; }
+  if (into) w.location.href = url;
   if (!andPrint) return w;
   var tries = 0;
   var t = setInterval(function () {
     tries++;
     var ready = false;
-    try { ready = w.document && w.document.readyState === "complete"; }
+    // The URL as well as the state: a window opened blank is "complete"
+    // before the sheet has replaced it.
+    try { ready = w.location.href === url && w.document && w.document.readyState === "complete"; }
     catch (e) { clearInterval(t); return; }          // window closed
     if (ready) {
       clearInterval(t);
@@ -159,6 +165,83 @@ function openDoc(html, andPrint) {
     }
   }, 100);
   return w;
+}
+
+/* Where each student stands on each pathway, for an advising meeting.
+ *
+ * Grouped by how far along they are, furthest first, because the question in
+ * the room is "who is where", and a sheet sorted by name answers it one row
+ * at a time. Within a group the problems come first. Landscape, because the
+ * notes are sentences. */
+var PW_INK = {};
+PW_INK[PW_OFF] = "#b3261e"; PW_INK[PW_BEHIND] = "#a15c00";
+PW_INK[PW_ON] = "#1d7a35"; PW_INK[PW_DONE] = "#5b6675";
+
+function pathwayReportDoc(students, list, termCode, termLabel, title) {
+  var css = "@page{size:letter landscape;margin:.45in}" +
+    "h2{font-size:11.5pt;margin:.2in 0 .04in}h2:first-of-type{margin-top:0}" +
+    "h3{font-size:9pt;margin:.12in 0 .03in;color:#41556f}" +
+    ".pw{border-collapse:collapse;width:100%;font-size:8.3pt;table-layout:fixed}" +
+    ".pw th{text-align:left;font-size:7.3pt;color:#5b6675;font-weight:600;border-bottom:1px solid #222;padding:2px 4px}" +
+    ".pw td{padding:3px 4px;border-bottom:.5px solid #d8dde5;vertical-align:top}" +
+    ".pw tr{break-inside:avoid;page-break-inside:avoid}" +
+    ".st{font-weight:700}.fl{font-size:7.3pt;color:#5b6675}" +
+    ".counts{display:flex;flex-wrap:wrap;gap:.18in;font-size:8.3pt;margin:.02in 0 .06in}";
+  var body = "";
+  list.forEach(function (pw) {
+    var rows = students.map(function (s) {
+      return { s: s, r: s.history ? pathwayStatus(pw, s.history, termCode) : null };
+    });
+    var n = {};
+    rows.forEach(function (x) {
+      (x.r ? x.r.statuses : [NO_RECORD]).forEach(function (v) { n[v] = (n[v] || 0) + 1; });
+    });
+    var counts = PW_ORDER.concat([NO_RECORD]).filter(function (v) { return n[v]; }).map(function (v) {
+      return '<span><b style="color:' + (PW_INK[v] || "#41556f") + '">' + n[v] + "</b> " + esc(v) + "</span>";
+    }).join("");
+    body += "<h2>" + esc(pw.name) + '</h2><div class="counts">' + counts + "</div>";
+
+    // Furthest first: the last line reached, Complete above all of them.
+    var groups = {};
+    rows.forEach(function (x) {
+      var k = !x.r ? -3 : x.r.base === PW_DONE ? pw.steps.length : x.r.reached;
+      (groups[k] = groups[k] || []).push(x);
+    });
+    Object.keys(groups).map(Number).sort(function (a, b) {
+      if (a === -3 || b === -3) return a === -3 ? 1 : -1;
+      return b - a;
+    }).forEach(function (k) {
+      var g = groups[k];
+      var head = k === -3 ? NO_RECORD : g[0].r.base === PW_DONE ? PW_DONE :
+        k < 0 ? "Nothing on the pathway yet" : "Reached " + g[0].r.reachedName;
+      g.sort(function (a, b) {
+        return (a.r && b.r ? pathwayCompare(a.r, b.r) : 0) || byName(a.s, b.s);
+      });
+      body += "<h3>" + esc(head) + " (" + g.length + ')</h3><table class="pw">' +
+        '<col style="width:18%"><col style="width:9%"><col style="width:16%">' +
+        '<col style="width:13%"><col style="width:16%"><col style="width:28%">' +
+        "<tr><th>Name</th><th>UIN</th><th>Major</th><th>Status</th>" +
+        "<th>On the pathway in " + esc(termLabel) + "</th><th>Notes</th></tr>";
+      g.forEach(function (x) {
+        var r = x.r;
+        body += "<tr><td><b>" + esc(x.s.name) + "</b></td>" +
+          '<td class="uin">' + esc(x.s.uin || "") + "</td>" +
+          "<td>" + esc((x.s.majors || []).join(" / ")) + "</td>" +
+          (r ? '<td><span class="st" style="color:' + PW_INK[r.base] + '">' + esc(r.base) + "</span>" +
+               (r.flags.length ? '<div class="fl">' + esc(r.flags.join(", ")) + "</div>" : "") + "</td>" +
+               "<td>" + esc(r.taking.join(", ") || "\u2014") + "</td>" +
+               "<td>" + esc(r.notes.join("; ")) + "</td>"
+             : "<td>" + esc(NO_RECORD) + "</td><td></td><td>" + esc(x.s.historyError || "") + "</td>") +
+          "</tr>";
+      });
+      body += "</table>";
+    });
+  });
+  var doc = wrapDoc(title + " pathways",
+    "<header><h1>" + esc(title) + " &mdash; " + esc(termLabel) + '</h1><div class="sub">' +
+    students.length + " students &middot; judged on registrations for " + esc(termLabel) +
+    "; courses from earlier terms with no grade yet count as passed</div></header>" + body);
+  return doc.replace("</style>", css + "</style>");
 }
 
 /* How many pages a roster will come to at a given width.
