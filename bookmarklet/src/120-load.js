@@ -66,6 +66,7 @@ function setStudents(list, label, source, emptyMessage) {
   }, function (d, t) { prog("Photos… " + d + "/" + t, d, t); })
     .then(function () {
       var msg = list.length + " students";
+      if (source.overlap) msg += " · " + source.overlap + " in more than one";
       if (photoDiag.tried && !photoDiag.ok) {
         msg += " · no photos (HTTP " + photoDiag.lastStatus + ", " +
                (photoDiag.lastType || "no content-type") + ")";
@@ -80,20 +81,80 @@ function setStudents(list, label, source, emptyMessage) {
     });
 }
 
+/* What is on screen, as a list of the sidebar rows it came from. A view is
+ * usually one class or one group; shift-click adds more, and the roster is
+ * all of them together. A part carries what is needed to load it again, so
+ * adding a fourth class reloads three from their parts rather than from the
+ * sidebar, which may have been redrawn for another term in between. */
+function sectionPart(sec) {
+  return { kind: "section", crn: sec.crn, term: sec.term || S.term,
+           termLabel: sec.termLabel || S.termLabel, label: sec.label || ("CRN " + sec.crn) };
+}
+function groupPart(grp) { return { kind: "group", name: grp.name, label: grp.name }; }
+
+function samePart(a, b) {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "group") return a.name === b.name;
+  // The same CRN is a different class in another term, which "All terms" lists.
+  return a.crn === b.crn && (!a.term || !b.term || a.term === b.term);
+}
+
+function viewParts() {
+  if (!S.source) return [];
+  return S.source.kind === "multi" ? S.source.parts.slice() : [S.source];
+}
+
+function inView(part) {
+  return viewParts().some(function (p) { return samePart(p, part); });
+}
+
+/* Shift-click: in the view, it leaves; out of it, it joins. Leaving the last
+ * one would be an empty screen nobody asked for, so the last one stays. */
+function toggleInView(part) {
+  var parts = viewParts();
+  var kept = parts.filter(function (p) { return !samePart(p, part); });
+  if (kept.length === parts.length) kept.push(part);
+  else if (!kept.length) return;
+  openView(kept);
+}
+
+/* Each open bumps this, and a load that finishes after a later one began is
+ * dropped. Shift-clicking three classes in a row starts three loads, and
+ * whichever finished last would otherwise be the one left on screen. */
+var viewSeq = 0;
+
+function openView(parts) {
+  if (!parts.length) {
+    viewSeq++;
+    S.source = null; S.students = []; S.sel = {}; S.focus = null;
+    setRightOpen(false); renderSide(); renderMain();
+    return;
+  }
+  if (parts.length === 1) {
+    var p = parts[0];
+    if (p.kind === "section") return openSection(p);
+    var g = S.groups.filter(function (x) { return x.name === p.name; })[0];
+    return g ? openGroup(g) : openView([]);
+  }
+  openSeveral(parts);
+}
+
 function openSection(sec) {
   taskBegin("Loading roster…");
-  S.activeTerm = sec.term || S.term;
-  S.activeLabel = sec.termLabel || S.termLabel;
+  var part = sectionPart(sec), mine = ++viewSeq;
+  S.activeTerm = part.term;
+  S.activeLabel = part.termLabel;
   fetchRoster(S.activeTerm, sec.crn).then(function (list) {
-    setStudents(list, sec.label || ("CRN " + sec.crn), { kind: "section", crn: sec.crn });
+    if (mine !== viewSeq) return;
+    setStudents(list, part.label, part);
   }).catch(function (e) {
     idle("Roster failed: " + (e.message || e));
   });
 }
 
-function openGroup(grp) {
-  // A group is not tied to a term, so under "All terms" it needs a concrete
-  // one to resolve against; the term under way is the useful default.
+/* A group is not tied to a term, so under "All terms" it needs a concrete one
+ * to resolve against; the term under way is the useful default. */
+function groupTerm() {
   if (S.term === ALL_TERMS_CODE) {
     var t = defaultTerm();
     S.activeTerm = t ? t.code : null;
@@ -101,26 +162,27 @@ function openGroup(grp) {
   } else {
     S.activeTerm = S.term; S.activeLabel = S.termLabel;
   }
+}
+
+/* A group's UINs, turned into students. Quiet when onProg is absent, which is
+ * how a group loads as one part of a larger view: the view owns the bar. */
+function groupStudents(grp, onProg) {
   var uinList = groupUins(grp);
-  if (!uinList.length) {
-    // Select it anyway: an empty group still needs to be the highlighted drop
-    // target, or there is nowhere to drag the first student to.
-    setStudents([], grp.name, { kind: "group", name: grp.name },
-                grp.name + " is empty");
-    return;
+  if (!uinList.length) return Promise.resolve([]);
+  if (onProg) {
+    taskBegin("Resolving " + uinList.length + " UIN" + (uinList.length === 1 ? "" : "s") + "…");
+    // Resolving UINs is the first half of building a group; photos follow.
+    taskPhase(null, 0, 0.5);
   }
-  taskBegin("Resolving " + uinList.length + " UIN" + (uinList.length === 1 ? "" : "s") + "…");
-  // Resolving UINs is the first half of building a group; photos follow.
-  taskPhase(null, 0, 0.5);
-  pool(uinList, CONCURRENCY, function (u) {
+  return pool(uinList, CONCURRENCY, function (u) {
     return lookupByUIN(u, curTerm()).catch(function (e) {
       console.warn("[console] " + u + ": " + e.message);
       return null;
     });
-  }, function (d, t) { prog("Resolving… " + d + "/" + t, d, t); })
+  }, onProg && function (d, t) { prog("Resolving… " + d + "/" + t, d, t); })
     .then(function (r) {
       var list = r.filter(Boolean);
-      if (!list.length) { idle("No students resolved."); return; }
+      if (!list.length) return list;
       // Remember the names we just learned, so editing shows people not numbers.
       var byUin = {};
       list.forEach(function (x) { if (x.uin) byUin[x.uin] = x.name; });
@@ -132,8 +194,8 @@ function openGroup(grp) {
       // A search result has no CRN, and both the photo and the curriculum call
       // need one. Their own registration supplies it, so fetch history first
       // — which the schedule and scheduling views want anyway.
-      taskPhase("Loading records… 0/" + list.length, 0.35, 0.6);
-      return hydrate(list, curTerm(), function (d, t) {
+      if (onProg) taskPhase("Loading records… 0/" + list.length, 0.35, 0.6);
+      return hydrate(list, curTerm(), onProg && function (d, t) {
         prog("Loading records… " + d + "/" + t, d, t);
       }).then(function () {
         list.forEach(function (s) {
@@ -142,9 +204,76 @@ function openGroup(grp) {
           })[0];
           if (c) s.crn = c.crn;
         });
-        var known = list.filter(function (s) { return s.crn; }).length;
-        if (DEBUG) console.log("[console] group: " + known + "/" + list.length + " have a CRN this term");
-        setStudents(list, grp.name, { kind: "group", name: grp.name });
+        if (DEBUG) console.log("[console] group: " + list.filter(function (s) {
+          return s.crn; }).length + "/" + list.length + " have a CRN this term");
+        return list;
       });
     });
+}
+
+function openGroup(grp) {
+  groupTerm();
+  var part = groupPart(grp), mine = ++viewSeq;
+  if (!groupUins(grp).length) {
+    // Select it anyway: an empty group still needs to be the highlighted drop
+    // target, or there is nowhere to drag the first student to.
+    setStudents([], grp.name, part, grp.name + " is empty");
+    return;
+  }
+  groupStudents(grp, true).then(function (list) {
+    if (mine !== viewSeq) return;
+    if (!list.length) { idle("No students resolved."); return; }
+    setStudents(list, grp.name, part);
+  });
+}
+
+/* Several classes and groups as one roster.
+ *
+ * The union is by UIN, because anyone in two of them must appear once, and
+ * the status line says how many were in more than one: when the question is
+ * "who do these share", that number is the answer. Each student keeps the
+ * names of the parts they came from, which the table shows.
+ *
+ * Classes are merged before groups. A roster row already carries curriculum
+ * and a CRN; the same student resolved from a group's UIN has neither until
+ * it is fetched, so the roster's copy is the one worth keeping.
+ *
+ * Under "All terms" the classes may come from different terms. The view
+ * follows the first class, as one class would, and groups resolve in it. */
+function openSeveral(parts) {
+  var firstSec = parts.filter(function (p) { return p.kind === "section"; })[0];
+  if (firstSec) { S.activeTerm = firstSec.term; S.activeLabel = firstSec.termLabel; }
+  else groupTerm();
+
+  var mine = ++viewSeq;
+  taskBegin("Loading " + parts.length + " rosters…");
+  var order = parts.filter(function (p) { return p.kind === "section"; })
+    .concat(parts.filter(function (p) { return p.kind === "group"; }));
+  pool(order, 3, function (p) {
+    if (p.kind === "section")
+      return fetchRoster(p.term, p.crn).catch(function () { return []; });
+    var g = S.groups.filter(function (x) { return x.name === p.name; })[0];
+    return g ? groupStudents(g).catch(function () { return []; }) : Promise.resolve([]);
+  }, function (d, t) { prog("Rosters… " + d + "/" + t, d, t); }).then(function (lists) {
+    if (mine !== viewSeq) return;
+    var seen = {}, merged = [], rows = 0;
+    (lists || []).forEach(function (l, i) {
+      (l || []).forEach(function (s) {
+        var k = String(s.uin || "").replace(/^0+/, "") || "key:" + s.key;
+        rows++;
+        if (seen[k]) { seen[k].from.push(order[i].label); return; }
+        // A fresh list each time: rosters can come back as the same objects
+        // a single-class view drew, and they must not keep this view's labels.
+        s.from = [order[i].label];
+        seen[k] = s;
+        merged.push(s);
+      });
+    });
+    merged.sort(byName);
+    var label = parts.map(function (p) { return p.label; }).join(" + ");
+    if (label.length > 48) label = parts.length + " classes and groups";
+    var both = rows - merged.length;
+    setStudents(merged, label, { kind: "multi", parts: parts, overlap: both },
+                "nobody in " + label);
+  });
 }

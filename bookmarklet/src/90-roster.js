@@ -62,7 +62,8 @@ function selectedStudents() {
 function renderMain() {
   main.innerHTML = "";
   if (!S.source) {
-    main.appendChild(el("div", { text: "Pick a class or a group on the left.",
+    main.appendChild(el("div", { text: "Pick a class or a group on the left. " +
+        "Shift-click more to see them together.",
       style: { color: "#6b7280", padding: "20px 4px" } }));
     return;
   }
@@ -124,10 +125,13 @@ function renderMain() {
 
   if (!S.students.length) {
     var hint = el("div", { style: { color: "#6b7280", padding: "24px 4px", maxWidth: "34rem" } });
-    hint.appendChild(el("div", { text: "This group is empty.",
+    var kind = S.source.kind;
+    hint.appendChild(el("div", { text: kind === "group" ? "This group is empty."
+        : kind === "multi" ? "Nobody is in any of these." : "Nobody is enrolled.",
       style: { fontWeight: "600", marginBottom: "4px" } }));
     hint.appendChild(el("div", {
-      text: S.source.kind === "group"
+      text: kind === "multi" ? "Shift-click one in the sidebar to take it out of the view."
+        : kind === "group"
         ? "Open a class, select students, and drag one of their photos onto " +
           S.source.label + " in the sidebar. Or use the pencil to add them by name."
         : "Nobody is enrolled in this section.",
@@ -216,7 +220,7 @@ function saveColW() {
   try { localStorage.setItem(COLW_KEY, JSON.stringify(colW)); } catch (e) {}
 }
 
-var COLW_DEFAULT = { name: 190, uin: 92, majors: 210, standing: 95, admit: 100, email: 190 };
+var COLW_DEFAULT = { name: 190, uin: 92, majors: 210, standing: 95, admit: 100, email: 190, from: 200 };
 var SEL_W = 30, PIC_W = 38;        // the two fixed leading columns
 
 function widthOf(key) { return colW[key] || COLW_DEFAULT[key] || 120; }
@@ -278,6 +282,10 @@ function studentTable() {
     { key: "admit", label: "Admitted", get: function (s) { return s.admit || ""; }, cmp: byAdmit },
     { key: "email", label: "Email", get: function (s) { return s.email || ""; } }
   ];
+  // In a view of several, which of them each student came from. The overlap
+  // is often the reason for looking at several at once.
+  if (S.source.kind === "multi")
+    COLS.push({ key: "from", label: "In", get: function (s) { return (s.from || []).join(", "); } });
   var col = COLS.filter(function (c) { return c.key === tableSort.col; })[0] || COLS[0];
   // Every column is text. numeric:true keeps UINs and "2Y"-style values in
   // human order rather than lexical. Name brings its own comparison, because
