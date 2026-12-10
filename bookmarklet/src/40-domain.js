@@ -110,7 +110,9 @@ function rampStep(free, total) {
  *
  * What a roster can be narrowed by. Each field turns a student into the
  * values they hold for it; ticking values keeps whoever holds any of them,
- * and the fields combine with "and". That is the shape of every question so
+ * and the fields combine with "and". An exclude field turns that round: it
+ * keeps whoever holds none of the ticked values, which is how "has never
+ * taken PHYS 232" is asked. That is the shape of every question so
  * far: admitted in 2024–25, in the fall, and taking PHYS 232 this term.
  *
  * A student with nothing known for a field holds "Unknown" rather than
@@ -128,8 +130,9 @@ function academicYear(admit) {
   return y + "–" + String(y + 1).slice(2);
 }
 
-/* A dropped or withdrawn registration is still a row in the history, and
- * "registered for" should not count it. */
+/* A dropped or withdrawn registration is still a row in the history: a W or
+ * WF grade, or a status saying so. The planner hands it over as withdrawn
+ * rather than in progress. */
 function isWithdrawn(c) {
   return /^W/.test(String(c.final || "").trim().toUpperCase()) ||
          /withdraw|drop/i.test(String(c.status || ""));
@@ -138,7 +141,15 @@ function isWithdrawn(c) {
 var UNKNOWN = "Unknown";
 var NOT_REGISTERED = "Not registered";
 var NO_RECORD = "Couldn't load";
-var FILTER_SEASONS = ["Fall", "Spring", "Summer"];
+// Calendar order within a year, for putting admit terms in time order.
+var FILTER_SEASONS = { Spring: 0, Summer: 1, Fall: 2 };
+
+/* The admit term as one value, "Fall 2024": the term a cohort is named by.
+ * Through parseTerm, so Banner's spellings of it land on one value. */
+function admitTerm(admit) {
+  var t = parseTerm(admit);
+  return t ? t.season + " " + t.year : null;
+}
 
 /* history: the field needs each student's registration history, which a
  * roster does not carry; the view fetches it the first time it is asked. */
@@ -146,21 +157,43 @@ var FILTER_FIELDS = [
   { key: "year", label: "Matriculated",
     values: function (s) { return [academicYear(s.admit) || UNKNOWN]; },
     order: function (a, b) { return b.localeCompare(a); } },
-  { key: "season", label: "Admit term",
-    values: function (s) { var t = parseTerm(s.admit); return [t ? t.season : UNKNOWN]; },
+  // Newest first, like the years above it.
+  { key: "admit", label: "Admit term",
+    values: function (s) { return [admitTerm(s.admit) || UNKNOWN]; },
     order: function (a, b) {
-      return FILTER_SEASONS.indexOf(a) - FILTER_SEASONS.indexOf(b);
+      var x = parseTerm(a), y = parseTerm(b);
+      return y.year - x.year || FILTER_SEASONS[y.season] - FILTER_SEASONS[x.season];
     } },
+  /* Withdrawals count. A W or WF is still a registration in that class, and
+   * who withdrew is often the reason for asking: leaving them out made a
+   * student who withdrew look as though they had never enrolled. */
   { key: "course", label: "Registered in", history: true,
     values: function (s, termCode) {
       if (!s.history) return s.historyError ? [NO_RECORD] : [];
       var seen = {}, out = [];
       s.history.forEach(function (c) {
-        if (c.termCode !== termCode || !c.course || isWithdrawn(c) || seen[c.course]) return;
+        if (c.termCode !== termCode || !c.course || seen[c.course]) return;
         seen[c.course] = 1;
         out.push(c.course);
       });
       return out.length ? out.sort() : [NOT_REGISTERED];
+    },
+    order: function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); } },
+  /* The whole history, every term, for the courses a student has not taken:
+   * who still needs the prerequisite, who has never had the lab. A W or WF is
+   * in the history, so it counts as registered, as it does above. */
+  { key: "never", label: "Never registered for", history: true, exclude: true,
+    hint: "Keeps students whose registration history, in any term, has none of " +
+          "the ticked courses. A W or WF counts as registered.",
+    values: function (s) {
+      if (!s.history) return s.historyError ? [NO_RECORD] : [];
+      var seen = {}, out = [];
+      s.history.forEach(function (c) {
+        if (!c.course || seen[c.course]) return;
+        seen[c.course] = 1;
+        out.push(c.course);
+      });
+      return out.sort();
     },
     order: function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); } }
 ];
@@ -195,6 +228,8 @@ function filterActive(filter) {
 
 function passesFilters(s, filter, termCode) {
   return filterActive(filter).every(function (k) {
-    return filterField(k).values(s, termCode).some(function (v) { return filter[k][v]; });
+    var f = filterField(k);
+    var has = f.values(s, termCode).some(function (v) { return filter[k][v]; });
+    return f.exclude ? !has : has;
   });
 }

@@ -31,9 +31,10 @@ rather than recognising.
 Shift-click more classes or groups in the sidebar to see them as one roster,
 each student once, with the table saying which of them each came from.
 Under **Filter**, narrow any of these by the academic year a student matriculated (Fall 2024
-through Summer 2025 is 2024–25), by the season they were admitted in, or by
-the courses they are registered for this term, with a search box: type
-"PHY" for the PHYS courses and tick them all at once. Print, Scheduling and New
+through Summer 2025 is 2024–25), by the term they were admitted in, or by
+the courses they are registered for this term, withdrawals included, or the
+courses they have never registered for in any term. The course lists have a
+search box: type "PHY" for the PHYS courses and tick them all at once. Print, Scheduling and New
 group then act on whoever the filters show.
 
 **A student pane**: photograph, major, college, standing, admit term, the

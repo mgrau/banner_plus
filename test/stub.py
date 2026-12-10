@@ -139,6 +139,13 @@ HISTORY = {
     "900003": [
         {"termCode": "202610", "term": "Fall 2026", "crn": "10001", "course": "PHYS 101",
          "courseTitle": "Introductory Physics", "credits": "4", "finalGrade": ""},
+        # Withdrawn this term, once with a W and once with a WF: still
+        # registrations in those classes, so the course filter must find her.
+        {"termCode": "202610", "term": "Fall 2026", "crn": "10005", "course": "MATH 212",
+         "courseTitle": "Calculus II", "credits": "4", "finalGrade": "W",
+         "status": "Withdrawn"},
+        {"termCode": "202610", "term": "Fall 2026", "crn": "10006", "course": "CHEM 121",
+         "courseTitle": "General Chemistry", "credits": "4", "finalGrade": "WF"},
     ],
     "900004": [
         {"termCode": "202610", "term": "Fall 2026", "crn": "10002", "course": "PHYS 420",

@@ -193,7 +193,18 @@ var SEARCH_OVER = 6;        // options before a menu offers a search box
 
 function squash(t) { return String(t || "").toLowerCase().replace(/\s+/g, ""); }
 
+/* A tick redraws the roster but not the menu it came from. The menu is handed
+ * back to the redraw as it is, so its scroll position and the search stay
+ * where they were: rebuilding it sent a long course list back to the top
+ * after every tick, which made ticking several a hunt each time. */
+var menuKeep = null;        // {key, node} for the redraw a tick causes
+
 function filterMenu(f) {
+  if (menuKeep && menuKeep.key === f.key) {
+    var kept = menuKeep.node;
+    menuKeep = null;
+    return kept;
+  }
   var menu = el("div", { style: {
     position: "absolute", top: "calc(100% + 4px)", left: "0", zIndex: "6",
     background: "#fff", border: "1px solid #c7d0dd", borderRadius: "8px",
@@ -212,6 +223,11 @@ function filterMenu(f) {
     return menu;
   }
 
+  if (f.hint)
+    menu.appendChild(el("div", { text: f.hint, style: {
+      padding: "6px 12px 4px", color: "#6b7280", fontSize: "11px", lineHeight: "1.4",
+      maxWidth: "240px", whiteSpace: "normal", flex: "0 0 auto" } }));
+
   var search = null;
   if (f.history || opts.length > SEARCH_OVER) {
     search = el("input", { type: "search", placeholder: "Type to narrow…", style: {
@@ -220,8 +236,8 @@ function filterMenu(f) {
     search.value = filterQuery[f.key] || "";
     search.oninput = function () { filterQuery[f.key] = search.value; drawList(); };
     menu.appendChild(search);
-    // Typing is the point of the box, so it has the keyboard whenever the menu
-    // is drawn: on opening, and again after a tick redraws the pane.
+    // Typing is the point of the box, so it has the keyboard when the menu
+    // opens. A tick keeps the menu rather than drawing it again; see menuKeep.
     setTimeout(function () {
       if (!document.body.contains(search)) return;
       search.focus();
@@ -234,7 +250,15 @@ function filterMenu(f) {
   function tick(values, on) {
     var m = S.filter[f.key] = S.filter[f.key] || {};
     values.forEach(function (v) { if (on) m[v] = true; else delete m[v]; });
+    var y = list.scrollTop, py = main.scrollTop;
+    var typing = search && document.activeElement === search;
+    menuKeep = { key: f.key, node: menu };
     renderMain();
+    menuKeep = null;
+    drawList();                // the boxes and the Tick all label
+    main.scrollTop = py;
+    list.scrollTop = y;
+    if (typing) search.focus({ preventScroll: true });
   }
 
   function drawList() {
@@ -268,6 +292,7 @@ function filterMenu(f) {
       row.appendChild(box);
       row.appendChild(el("span", { text: o.value, style: { flex: "1 1 auto" } }));
       row.appendChild(el("span", { text: String(o.n),
+        title: o.n + " student" + (o.n === 1 ? " has" : "s have") + " this",
         style: { color: "#9aa1ab", fontVariantNumeric: "tabular-nums" } }));
       list.appendChild(row);
     });
