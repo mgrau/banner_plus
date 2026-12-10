@@ -59,6 +59,7 @@ MATH 211
 MATH 212
 PHYS 261 | PHYS 226 | PHYS 231?  after MATH 211 (same term)
 PHYS 262 | PHYS 227 | PHYS 232?  after PHYS 261, MATH 212
+PHYS 323 (fall)
 ```
 
 Each line comes after the one above it. `|` separates courses that count the
@@ -66,7 +67,9 @@ same, and `?` marks one that counts but isn't the one to steer students to.
 `after` is only for lines that don't simply follow the one above, where two
 sequences run side by side and cross. It names that line's prerequisites,
 `(same term)` allows one taken alongside, as with an override, and
-`after nothing` starts a second ladder. PHYS 261 matches Banner's PHYS 261N.
+`after nothing` starts a second ladder. `(fall)`, `(spring)` or `(fall, spring)`
+after a course says when it is taught; a course with no mark is assumed to run
+every term. PHYS 261 matches Banner's PHYS 261N.
 
 You can keep as many pathways as you like, each under its own name; untick one
 to keep it without its filter, column and report. Nothing about any department
@@ -82,11 +85,19 @@ codes and titles only.
 Each pathway becomes a filter and a table column. Students are judged on their
 registrations for the term shown:
 
-- **Off track**: registered for nothing on the pathway.
-- **Behind**: passed the prerequisites for a step and not taking it.
+- **Off track**: registered for nothing on the pathway, when there was
+  something to take.
+- **Behind**: passed the prerequisites for a step that runs this term, and not
+  taking it.
+- **Waiting**: the next step isn't taught this term ("PHYS 323 next offered in
+  Fall").
 - **On track** or **Complete**.
-- Flagged **Not preferred** (in a `?` course), **Retaking**, or **Could add
-  (same term)**.
+- Flagged **Not preferred** (in a `?` course), **Retaking**, **Must retake**
+  (below the passing grade and not back in it yet), or **Could add (same term)**.
+
+In the table each student's statuses are a chip: red for off track or behind,
+yellow for not preferred or a retake, green otherwise. Sorting the column puts
+the worst first.
 
 Earlier terms with no grade yet count as passed, so in October you can select
 Spring and see who is set up for it. Passing or being registered for a course
@@ -94,8 +105,9 @@ counts as having its prerequisites. That covers placement and AP or transfer
 credit, which aren't in the registration history.
 
 **Pathway report** prints this for the selected students, or everyone shown,
-grouped by how far along they are, with the problems first. Print it, or save
-it as a PDF from the print dialog.
+grouped by status: off track at the top, complete at the bottom, with how far
+each student has got in a column of its own. Print it, or save it as a PDF from
+the print dialog.
 
 **Shared free time.** Select any set of students and get a heatmap of when they
 are collectively not in class, with the best windows listed. Pointed at a class
