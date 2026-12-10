@@ -122,7 +122,9 @@ STUDENTS = {
                "email": "lnguy004@odu.edu", "confidential": False},
 }
 
-ROSTERS = {"10001": ["900001", "900002", "900003"], "20001": ["900001", "900003"],
+# Each student on a roster has that class on their record (HISTORY below),
+# as in Banner, except where a comment there says otherwise.
+ROSTERS = {"10001": ["900001", "900002", "900003"], "20001": ["900001", "900002"],
            # Shares 900002 with PHYS 101 and brings 900004, who is in neither
            # of the other Fall sections.
            "10003": ["900002", "900004"],
@@ -138,6 +140,9 @@ HISTORY = {
         {"termCode": "202430", "term": "Summer 2025", "crn": "30001", "course": "MATH 211",
          "courseTitle": "Calculus I", "credits": "4", "finalGrade": "B+"},
     ],
+    # On PHYS 101's roster, but PHYS 101 is not on this record. Older checks
+    # count on that, so it stays, and the pane warns about it, as it would
+    # for a record like this from Banner: see askHistory.
     "900002": [
         {"termCode": "202610", "term": "Fall 2026", "crn": "10002", "course": "PHYS 420",
          "courseTitle": "Quantum Mechanics", "credits": "3", "finalGrade": ""},
@@ -475,6 +480,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if u.path == "/cross-history":
             self.server.history_crossed = int(q.get("n", "1"))
             return self.send_json(True)
+        # The next n history answers name the right student but carry another
+        # student's courses: a crossing the studentProfile check can't see.
+        if u.path == "/cross-grid":
+            self.server.grid_crossed = int(q.get("n", "1"))
+            return self.send_json(True)
+        # From here on, a roster's detail list comes back in reverse, out of
+        # step with the summary, which stays in name order.
+        if u.path == "/shuffle-roster":
+            self.server.roster_shuffled = True
+            return self.send_json(True)
         # This UIN's history takes a while, so a check can click past it.
         if u.path == "/slow-history":
             self.server.history_slow = q.get("uin")
@@ -543,6 +558,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 "studentPidm": p, "classDescription": s["standing"],
                                 "confidentialIndicator": s["confidential"],
                                 "emailAddress": s["email"]})
+            if self.server.roster_shuffled:
+                detail.reverse()
             return self.send_json({"classlistDetail": detail, "classlistSummary": summary})
 
         if fam in ("studentContactCardPicture/picture", "classListPicture/picture"):
@@ -693,8 +710,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if p in STUDENTS and STUDENTS[p]["uin"] == self.server.history_slow:
                 time.sleep(1.5)
             s = STUDENTS.get(p, {})
+            grid = p
+            if self.server.grid_crossed and p in STUDENTS:
+                self.server.grid_crossed -= 1
+                grid = next(o for o in STUDENTS if o != p and o in HISTORY)
             return self.send_json({
-                "registrationGrid": {"result": HISTORY.get(p, [])},
+                "registrationGrid": {"result": HISTORY.get(grid, [])},
                 "studentProfile": {"name": s.get("name"), "bannerId": s.get("uin")}})
 
         return self.not_found()
@@ -725,6 +746,8 @@ def serve(port: int, console_js: str, hub_html: str, verbose: bool = False):
     srv.history_down = False   # see /refuse-history
     srv.history_crossed = 0    # see /cross-history
     srv.history_slow = None    # see /slow-history
+    srv.grid_crossed = 0       # see /cross-grid
+    srv.roster_shuffled = False  # see /shuffle-roster
     srv.navs = []              # pages loaded into a tab, in order; see /navs
     srv.verbose = verbose
     return srv

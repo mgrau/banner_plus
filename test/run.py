@@ -1003,8 +1003,9 @@ CHECKS = [
         jane.history.some((c) => c.meetings && c.meetings.length), 6000);
       await new Promise((r) => setTimeout(r));
       if (!byText("div", "John Smith", rightPane())) return "the pane is no longer John's";
-      if (containing("tr", "PHYS 101", rightPane()).length)
-        return "Jane's PHYS 101 is drawn under John's name";
+      // MATH 211 is on Jane's record and not on John's.
+      if (/MATH 211/.test(text(rightPane())))
+        return "Jane's record is drawn under John's name";
       return true;
     """),
 
@@ -1013,8 +1014,8 @@ CHECKS = [
       await fetch("/cross-history");
       click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
       await waitFor("the pane to finish", () => !/Loading record/.test(text(rightPane())));
-      if (containing("tr", "PHYS 101", rightPane()).length)
-        return "Jane's PHYS 101 is drawn as John's";
+      if (/MATH 211/.test(text(rightPane())))
+        return "Jane's record is drawn as John's";
       if (!containing("tr", "PHYS 420", rightPane()).length)
         return "John's own schedule is missing: " + text(rightPane()).slice(0, 300);
       return true;
@@ -1027,10 +1028,57 @@ CHECKS = [
       await waitFor("the pane to finish", () => !/Loading record/.test(text(rightPane())));
       const t = text(rightPane());
       if (!/different student's record/.test(t)) return "no error shown: " + t.slice(0, 300);
-      if (/PHYS 101|Transcript/.test(t)) return "a record was drawn anyway: " + t.slice(0, 300);
+      if (/MATH 211|Transcript/.test(t)) return "a record was drawn anyway: " + t.slice(0, 300);
       // Nothing wrong was cached: asking again, with Banner behaving, works.
       click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
       await waitFor("John's schedule", () => containing("tr", "PHYS 420", rightPane()).length);
+      return true;
+    """),
+
+    ("a record with the right name but somebody else's courses is asked again", r"""
+      // Mary-Jo's record has her PHYS 101 in it. The crossed answer is Jane's
+      // courses under Mary-Jo's name, which also has PHYS 101, so the class
+      // can't tell them apart; it is John's, which hasn't, that the check sees.
+      await openFall101();
+      await fetch("/cross-grid");
+      click($$("img", main()).filter((i) => /Jane A Doe/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("Jane's record", () => /Transcript/.test(text(rightPane())), 9000);
+      if (!/MATH 211/.test(text(rightPane()))) return "Jane's own record is missing";
+      if (/PHYS 420/.test(text(rightPane()))) return "John's courses are drawn as Jane's";
+      if (rightPane().querySelector("[data-bc-doubt]")) return "a warning on a record that checked out";
+      return true;
+    """),
+
+    ("a record still without the student's own class is shown with a warning", r"""
+      await openFall101();
+      await fetch("/cross-grid?n=2");
+      click($$("img", main()).filter((i) => /Jane A Doe/.test(text(i.parentNode)))[0].parentNode);
+      const warn = await waitFor("the warning", () => rightPane().querySelector("[data-bc-doubt]"), 9000);
+      if (!/10001/.test(text(warn))) return "the warning reads: " + text(warn);
+      // Mary-Jo's record checks out, and doesn't inherit the warning.
+      click($$("img", main()).filter((i) => /Mary-Jo/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("Mary-Jo's record", () => /Transcript/.test(text(rightPane())) &&
+        /Mary-Jo/.test(text(rightPane()).slice(0, 40)), 9000);
+      if (rightPane().querySelector("[data-bc-doubt]")) return "Mary-Jo's record carries Jane's warning";
+      // Jane again comes from the cache, and the warning comes with it.
+      click($$("img", main()).filter((i) => /Jane A Doe/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("Jane's warning again", () => rightPane().querySelector("[data-bc-doubt]"), 9000);
+      return true;
+    """),
+
+    ("a roster whose two lists come back in different orders still pairs each student right", r"""
+      await booted();
+      await fetch("/shuffle-roster");
+      click(sectionRows().filter((r) => /PHYS 101/.test(text(r)))[0]);
+      await waitFor("roster", () => $$("img", main()).length >= 3);
+      const card = (re) => $$("img", main()).filter((i) => re.test(text(i.parentNode)))[0].parentNode;
+      // Each name keeps its own major, which comes from the detail list.
+      if (!/Astrophysics/.test(text(card(/John Smith/)))) return "John: " + text(card(/John Smith/));
+      if (!/Mathematics/.test(text(card(/Mary-Jo/)))) return "Mary-Jo: " + text(card(/Mary-Jo/));
+      click(card(/Jane A Doe/));
+      await waitFor("Jane's record", () => /Transcript/.test(text(rightPane())), 9000);
+      if (!/MATH 211/.test(text(rightPane()))) return "Jane's record isn't hers: " + text(rightPane()).slice(0, 300);
+      if (rightPane().querySelector("[data-bc-doubt]")) return "a warning on her own record";
       return true;
     """),
 
@@ -1955,6 +2003,8 @@ def run_one(srv, url: str, timeout: int = 45) -> tuple[bool, str]:
     srv.history_down = False
     srv.history_crossed = 0
     srv.history_slow = None
+    srv.grid_crossed = 0
+    srv.roster_shuffled = False
     srv.hits.clear()
     srv.navs.clear()
     profile = Path(tempfile.mkdtemp(prefix="bp-chrome-"))
