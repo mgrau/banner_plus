@@ -55,12 +55,13 @@ function setStudents(list, label, source, emptyMessage) {
   S.source.label = label;
   setRightOpen(false);
   renderSide(); renderMain();
+  var note = takeCarry(list);
 
   /* Nobody to fetch anything for. Said here rather than by the caller: the
    * photo pass below ends in idle("0 students"), which would land after the
    * caller's own message and quietly replace it with a worse one. */
   if (!list.length) {
-    idle(emptyMessage || "nobody in " + label);
+    idle((emptyMessage || "nobody in " + label) + (note ? " · " + note : ""));
     return;
   }
 
@@ -102,6 +103,7 @@ function setStudents(list, label, source, emptyMessage) {
       }
       if (photoDiag.noId)
         msg += " · " + photoDiag.noId + " with no ID";
+      if (note) msg += " · " + note;
       idle(msg);
     });
 }
@@ -113,7 +115,8 @@ function setStudents(list, label, source, emptyMessage) {
  * sidebar, which may have been redrawn for another term in between. */
 function sectionPart(sec) {
   return { kind: "section", crn: sec.crn, term: sec.term || S.term,
-           termLabel: sec.termLabel || S.termLabel, label: sec.label || ("CRN " + sec.crn) };
+           termLabel: sec.termLabel || S.termLabel, label: sec.label || ("CRN " + sec.crn),
+           subj: sec.subj, num: sec.num, sect: sec.sect };
 }
 function groupPart(grp) { return { kind: "group", name: grp.name, label: grp.name }; }
 
@@ -141,6 +144,55 @@ function toggleInView(part) {
   if (kept.length === parts.length) kept.push(part);
   else if (!kept.length) return;
   openView(kept);
+}
+
+/* Changing the term keeps what is on screen and asks it again in the new
+ * term. A CRN belongs to one term, so a class is found again by course and
+ * section, or failing that by course alone: PHYS 101-1 this fall is PHYS
+ * 101-1 next spring, or whichever PHYS 101 you teach then. A class you don't
+ * teach in the new term stays open in its own term rather than vanishing,
+ * and the status line says so. Groups have no term and simply reload in it.
+ * Under "All terms" every class already names its own term, so it stays. */
+function carryParts(parts, secs) {
+  var missing = [];
+  var out = parts.map(function (p) {
+    if (p.kind !== "section" || S.term === ALL_TERMS_CODE || p.term === S.term || !p.subj) return p;
+    var same = secs.filter(function (x) { return x.subj === p.subj && x.num === p.num; });
+    var hit = same.filter(function (x) { return x.sect === p.sect; })[0] || same[0];
+    if (hit) return sectionPart(hit);
+    missing.push(p);
+    return p;
+  });
+  return { parts: out, missing: missing };
+}
+
+/* What a term change hands to the view it reopens: the student whose pane
+ * was open, and a note for the status line. Keyed to the viewSeq that the
+ * reopening takes, so a class clicked while it loads inherits neither. Set
+ * before opening, because an empty group draws without waiting. */
+var termCarry = null;
+
+function reopenInTerm(parts, focus) {
+  var c = carryParts(parts, S.allSections);
+  var gone = c.missing.map(function (p) { return p.label; }).join(", ");
+  termCarry = { seq: viewSeq + 1, focus: focus,
+            note: gone ? gone + " not taught in " + S.termLabel + "; still showing " +
+                         c.missing[0].termLabel : "" };
+  openView(c.parts);
+}
+
+/* The student keeps their pane even when the new view doesn't include them:
+ * it is their record you were reading, and it is the term that changed. */
+function takeCarry(list) {
+  if (!termCarry || termCarry.seq !== viewSeq) { termCarry = null; return ""; }
+  var c = termCarry, old = c.focus;
+  termCarry = null;
+  if (old) {
+    var k = String(old.uin || "").replace(/^0+/, "");
+    var now = k && list.filter(function (s) { return String(s.uin || "").replace(/^0+/, "") === k; })[0];
+    focusStudent(now || old);
+  }
+  return c.note;
 }
 
 /* Each open bumps this, and a load that finishes after a later one began is
@@ -264,9 +316,13 @@ function openGroup(grp) {
  * it is fetched, so the roster's copy is the one worth keeping.
  *
  * Under "All terms" the classes may come from different terms. The view
- * follows the first class, as one class would, and groups resolve in it. */
+ * follows the first class in the dropdown's term, or else the first class,
+ * as one class would, and groups resolve in it. */
 function openSeveral(parts) {
-  var firstSec = parts.filter(function (p) { return p.kind === "section"; })[0];
+  // A class from the dropdown's term leads, if there is one: a term change
+  // can leave a class it couldn't find open in its old term, first or not.
+  var secs = parts.filter(function (p) { return p.kind === "section"; });
+  var firstSec = secs.filter(function (p) { return p.term === S.term; })[0] || secs[0];
   if (firstSec) { S.activeTerm = firstSec.term; S.activeLabel = firstSec.termLabel; }
   else groupTerm();
 

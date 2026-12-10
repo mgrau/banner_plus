@@ -1339,6 +1339,51 @@ CHECKS = [
       return true;
     """),
 
+    ("changing the term keeps the class and the student open, in the new term", r"""
+      await openFall101();
+      const jane = $$("img", main()).map((i) => i.parentNode)
+        .filter((c) => /Jane/.test(text(c)))[0];
+      click(jane);
+      await waitFor("Jane's record", () => /This term/.test(text(rightPane())), 9000);
+      if (/Not registered this term/.test(text(rightPane()))) return "Jane has no Fall classes";
+      const sel = app().querySelector("select");
+      sel.value = "202620";
+      sel.dispatchEvent(new Event("change"));
+      // PHYS 101 in the spring has Jane and one other, not the fall's three.
+      await waitFor("the spring roster", () => $$("img", main()).length === 2, 9000);
+      await waitFor("Jane's spring record", () =>
+        text(rightPane()).indexOf("Jane") === 0 &&
+        /Not registered this term/.test(text(rightPane())), 9000);
+      if (/not taught/.test(status())) return "status: " + status();
+      return true;
+    """),
+
+    ("a class not taught in the new term stays open in its own", r"""
+      await booted();
+      click(sectionRows().filter((r) => /PHYS 226/.test(text(r)))[0]);
+      await waitFor("roster", () => $$("img", main()).length === 2);
+      const sel = app().querySelector("select");
+      sel.value = "202620";
+      sel.dispatchEvent(new Event("change"));
+      await waitFor("the note", () =>
+        /PHYS 226-1 not taught in Spring 2027; still showing Fall 2026/.test(status()), 9000);
+      if ($$("img", main()).length !== 2) return "the roster went: " + text(main()).slice(0, 120);
+      return true;
+    """),
+
+    ("changing the term keeps a group open", r"""
+      await makeGroup("Term group");
+      await waitFor("the empty-group message", () => /is empty/.test(status()));
+      const sel = app().querySelector("select");
+      sel.value = "202620";
+      sel.dispatchEvent(new Event("change"));
+      await waitFor("the spring classes", () =>
+        sectionRows().some((r) => /21001/.test(text(r))), 9000);
+      await waitFor("the group again", () => /is empty/.test(status()) &&
+        /This group is empty/.test(text(main())), 9000);
+      return true;
+    """),
+
     ("dropping students on New group opens it with them in it", r"""
       await openFall101();
       const target = byText("button", "+ New group", side());

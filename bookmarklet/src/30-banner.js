@@ -167,7 +167,7 @@ function courseListOnce(term) {
         // which classes actually have anyone in them without asking again.
         enrolled: r.courseEnrolmentCount != null ? String(r.courseEnrolmentCount) : null,
         rosterable: r.classlistEnabled !== false,
-        subj: subj, num: String(num)
+        subj: subj, num: String(num), sect: sect
       };
     }).filter(function (x) { return x.crn; }).sort(function (a, b) {
       return a.subj.localeCompare(b.subj) || a.num.localeCompare(b.num, undefined, { numeric: true });
