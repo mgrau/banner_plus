@@ -29,6 +29,10 @@ Or switch to a table — sortable, with resizable columns — when you are readi
 rather than recognising.
 Shift-click more classes or groups in the sidebar to see them as one roster,
 each student once, with the table saying which of them each came from.
+Filter any of these by the academic year a student matriculated (Fall 2024
+through Summer 2025 is 2024–25), by the season they were admitted in, or by
+the courses they are registered for this term. Print, Scheduling and New
+group then act on whoever the filters show.
 
 **A student pane**: photograph, major, college, standing, admit term, the
 major they held in every term on record — so a change of major shows — this

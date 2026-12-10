@@ -94,7 +94,7 @@ function showSections() {
 termSel.onchange = function () {
   S.term = termSel.value;
   S.termLabel = termSel.options[termSel.selectedIndex].text;
-  S.source = null; S.students = []; S.sel = {}; S.focus = null;
+  S.source = null; S.everyone = S.students = []; S.sel = {}; S.focus = null;
   setRightOpen(false);
   renderMain();
   loadSections();

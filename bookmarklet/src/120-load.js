@@ -26,7 +26,10 @@ function printPhotoRoster() {
 
 function setStudents(list, label, source, emptyMessage) {
   photoDiag = { tried: 0, ok: 0, noId: 0, lastURL: null, lastStatus: null, lastType: null };
-  S.students = list; S.sel = {}; S.focus = null; S.source = source;
+  S.everyone = S.students = list; S.sel = {}; S.focus = null; S.source = source;
+  // A filter is a question about the view it was asked of; a new view starts
+  // with everyone shown.
+  S.filter = {}; filterOpen = null;
   S.source.label = label;
   setRightOpen(false);
   renderSide(); renderMain();
@@ -126,7 +129,7 @@ var viewSeq = 0;
 function openView(parts) {
   if (!parts.length) {
     viewSeq++;
-    S.source = null; S.students = []; S.sel = {}; S.focus = null;
+    S.source = null; S.everyone = S.students = []; S.sel = {}; S.focus = null;
     setRightOpen(false); renderSide(); renderMain();
     return;
   }

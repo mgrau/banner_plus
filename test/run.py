@@ -341,6 +341,77 @@ CHECKS = [
       return true;
     """),
 
+    ("filter by matriculation year and admit term", r"""
+      await openFall101();
+      const chip = (s) => containing("button", s, main())[0];
+      const menuRows = () => $$("label", main()).filter((l) => l.querySelector('input[type="checkbox"]'));
+      const pick = async (v) => {
+        const row = await waitFor("the " + v + " option", () =>
+          menuRows().filter((l) => text(l).indexOf(v) === 0)[0]);
+        click(row.querySelector("input"));
+      };
+      if (!chip("Matriculated") || !chip("Admit term") || !chip("Registered in Fall 2026"))
+        return "filter bar: " + $$("button", main()).map(text).join(" | ");
+
+      // Academic years, newest first: Summer 2024 belongs to 2023–24.
+      click(chip("Matriculated"));
+      await waitFor("the year menu", () => menuRows().length === 2);
+      const years = menuRows().map(text).join(" | ");
+      if (years !== "2024–252 | 2023–241") return "years: " + years;
+      await pick("2024–25");
+      await waitFor("two shown", () => $$("img", main()).length === 2);
+      if (!/2 of 3 students/.test(text(main()))) return "count: " + text(main()).slice(0, 120);
+      if (!/Matriculated: 2024–25/.test(text(chip("Matriculated")))) return "chip: " + text(chip("Matriculated"));
+
+      // Seasons in the order a year runs, and the two filters combine.
+      click(chip("Admit term"));
+      await waitFor("the season menu", () => menuRows().length === 3);
+      const seasons = menuRows().map((l) => text(l).replace(/\d+$/, "")).join(",");
+      if (seasons !== "Fall,Spring,Summer") return "seasons: " + seasons;
+      await pick("Fall");
+      await waitFor("Jane alone", () => $$("img", main()).length === 1);
+      if (!/Jane A Doe/.test(text(main()))) return "the wrong student is left";
+
+      // Actions read what is shown.
+      click(byText("button", "Select all", main()));
+      await waitFor("one selected", () => /1 selected/.test(text(main())));
+      click(byText("button", "Clear", main()));
+
+      // A click elsewhere closes the menu; Clear filters brings everyone back.
+      document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      await waitFor("menu closed", () => !menuRows().length);
+      click(byText("button", "Clear filters", main()));
+      await waitFor("all three", () => $$("img", main()).length === 3);
+
+      // A filter belongs to its view: another class starts unfiltered.
+      click(chip("Matriculated"));
+      await pick("2023–24");
+      await waitFor("John alone", () => $$("img", main()).length === 1);
+      click(sectionRows().filter((r) => /PHYS 226/.test(text(r)))[0]);
+      await waitFor("PHYS 226 unfiltered", () => $$("img", main()).length === 2 &&
+        !/ of /.test(text(main()).slice(0, 80)), 9000);
+      return true;
+    """),
+
+    ("filter by what a student is registered for this term", r"""
+      await openFall101();
+      const chip = () => containing("button", "Registered in Fall 2026", main())[0];
+      const menuRows = () => $$("label", main()).filter((l) => l.querySelector('input[type="checkbox"]'));
+      click(chip());
+      // The histories load on asking, not with the roster.
+      await waitFor("the course menu", () => menuRows().length === 3, 9000);
+      const opts = menuRows().map(text).join(" | ");
+      if (opts !== "PHYS 1012 | PHYS 2261 | PHYS 4201") return "courses: " + opts;
+      click(menuRows().filter((l) => /PHYS 420/.test(text(l)))[0].querySelector("input"));
+      await waitFor("John alone", () => $$("img", main()).length === 1);
+      if (!/John Smith/.test(text(main()))) return "the wrong student is left";
+      if (!/Registered in Fall 2026: PHYS 420/.test(text(chip()))) return "chip: " + text(chip());
+      // A filtered view is a group waiting to be made.
+      const btn = containing("button", "New group", side())[0];
+      if (text(btn) !== "+ New group from these 1") return "group button: " + text(btn);
+      return true;
+    """),
+
     ("student pane: schedule with rooms, transcript by season", r"""
       await openFall101();
       click($$("img", main())[0].parentNode);

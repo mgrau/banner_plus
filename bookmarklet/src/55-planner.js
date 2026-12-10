@@ -57,9 +57,8 @@ function plannerTerm(c) {
  * as either would put credit on a plan that was never earned. Banner marks it
  * in two places and does not always agree with itself, so both are checked. */
 function plannerStatus(c) {
-  var grade = String(c.final || "").trim().toUpperCase();
-  if (/^W/.test(grade) || /withdraw|drop/i.test(String(c.status || ""))) return "withdrawn";
-  return grade ? "completed" : "in-progress";
+  if (isWithdrawn(c)) return "withdrawn";
+  return String(c.final || "").trim() ? "completed" : "in-progress";
 }
 
 function plannerPayload(s) {

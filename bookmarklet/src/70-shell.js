@@ -15,7 +15,11 @@ var S = {
   // {kind:'section'|'group', crn|name, label}, or {kind:'multi', parts:[…]}
   // when several were shift-clicked into one view.
   source: null,
-  students: [], sel: {}, focus: null,
+  // everyone is the whole view; students is the part of it the filters let
+  // through, and is what every action reads — select all, print, scheduling,
+  // a new group — so a filter narrows all of them at once.
+  everyone: [], students: [], sel: {}, focus: null,
+  filter: {},              // {field key: {value: true}}; see FILTER_FIELDS
   sat: false,              // include Saturday in the free-time grid
   // Under "All terms" the sidebar mixes terms, so every data call follows the
   // section that was opened rather than whatever the dropdown reads.

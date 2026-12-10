@@ -105,3 +105,96 @@ function rampStep(free, total) {
   return Math.max(0, Math.min(RAMP.length - 2,
     Math.floor(free / total * (RAMP.length - 1))));
 }
+
+/* ---- Filters ---------------------------------------------------------------
+ *
+ * What a roster can be narrowed by. Each field turns a student into the
+ * values they hold for it; ticking values keeps whoever holds any of them,
+ * and the fields combine with "and". That is the shape of every question so
+ * far: admitted in 2024–25, in the fall, and taking PHYS 232 this term.
+ *
+ * A student with nothing known for a field holds "Unknown" rather than
+ * nothing, so they can be kept or dropped like anyone else instead of
+ * vanishing the moment any filter is ticked.
+ */
+
+/* The academic year an admit term falls in: Fall, then Spring and Summer of
+ * the next calendar year, the way a university counts a class year. Fall 2024
+ * and Summer 2025 are both 2024–25; Summer 2024 is 2023–24. */
+function academicYear(admit) {
+  var t = parseTerm(admit);
+  if (!t) return null;
+  var y = t.season === "Fall" ? t.year : t.year - 1;
+  return y + "–" + String(y + 1).slice(2);
+}
+
+/* A dropped or withdrawn registration is still a row in the history, and
+ * "registered for" should not count it. */
+function isWithdrawn(c) {
+  return /^W/.test(String(c.final || "").trim().toUpperCase()) ||
+         /withdraw|drop/i.test(String(c.status || ""));
+}
+
+var UNKNOWN = "Unknown";
+var NOT_REGISTERED = "Not registered";
+var NO_RECORD = "Couldn't load";
+var FILTER_SEASONS = ["Fall", "Spring", "Summer"];
+
+/* history: the field needs each student's registration history, which a
+ * roster does not carry; the view fetches it the first time it is asked. */
+var FILTER_FIELDS = [
+  { key: "year", label: "Matriculated",
+    values: function (s) { return [academicYear(s.admit) || UNKNOWN]; },
+    order: function (a, b) { return b.localeCompare(a); } },
+  { key: "season", label: "Admit term",
+    values: function (s) { var t = parseTerm(s.admit); return [t ? t.season : UNKNOWN]; },
+    order: function (a, b) {
+      return FILTER_SEASONS.indexOf(a) - FILTER_SEASONS.indexOf(b);
+    } },
+  { key: "course", label: "Registered in", history: true,
+    values: function (s, termCode) {
+      if (!s.history) return s.historyError ? [NO_RECORD] : [];
+      var seen = {}, out = [];
+      s.history.forEach(function (c) {
+        if (c.termCode !== termCode || !c.course || isWithdrawn(c) || seen[c.course]) return;
+        seen[c.course] = 1;
+        out.push(c.course);
+      });
+      return out.length ? out.sort() : [NOT_REGISTERED];
+    },
+    order: function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); } }
+];
+
+function filterField(key) {
+  return FILTER_FIELDS.filter(function (f) { return f.key === key; })[0];
+}
+
+// Unknown and its kin sort last, whatever the field's own order.
+var FILTER_TAIL = [NOT_REGISTERED, NO_RECORD, UNKNOWN];
+
+/* The values a field takes across a set of students, each with how many hold
+ * it, in the field's order. */
+function filterOptions(students, field, termCode) {
+  var n = {};
+  students.forEach(function (s) {
+    field.values(s, termCode).forEach(function (v) { n[v] = (n[v] || 0) + 1; });
+  });
+  return Object.keys(n).sort(function (a, b) {
+    var ta = FILTER_TAIL.indexOf(a), tb = FILTER_TAIL.indexOf(b);
+    if (ta > -1 || tb > -1) return ta - tb;
+    return field.order(a, b);
+  }).map(function (v) { return { value: v, n: n[v] }; });
+}
+
+// filter is {fieldKey: {value: true}}; a field with nothing ticked is no filter.
+function filterActive(filter) {
+  return Object.keys(filter || {}).filter(function (k) {
+    return Object.keys(filter[k]).length > 0;
+  });
+}
+
+function passesFilters(s, filter, termCode) {
+  return filterActive(filter).every(function (k) {
+    return filterField(k).values(s, termCode).some(function (v) { return filter[k][v]; });
+  });
+}
