@@ -356,6 +356,8 @@ document.addEventListener("keydown", function (ev) {
 
 function focusStudent(s) {
   S.focus = s;
+  selAnchor = s;          // where a shift-click's run starts; see selectRun
+
   renderMain();
   var nodes = [paneHeader(s.name, function () { setRightOpen(false); S.focus = null; renderMain(); })];
 

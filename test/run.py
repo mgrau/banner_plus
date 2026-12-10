@@ -350,7 +350,11 @@ CHECKS = [
           menuRows().filter((l) => text(l).indexOf(v) === 0)[0]);
         click(row.querySelector("input"));
       };
-      if (!chip("Matriculated") || !chip("Admit term") || !chip("Registered in Fall 2026"))
+      // Behind a button until asked for.
+      if (chip("Matriculated")) return "the filter bar shows before Filter is clicked";
+      click(byText("button", "Filter", main()));
+      await waitFor("the filter bar", () => chip("Matriculated"));
+      if (!chip("Admit term") || !chip("Registered in Fall 2026"))
         return "filter bar: " + $$("button", main()).map(text).join(" | ");
 
       // Academic years, newest first: Summer 2024 belongs to 2023–24.
@@ -371,6 +375,8 @@ CHECKS = [
       await pick("Fall");
       await waitFor("Jane alone", () => $$("img", main()).length === 1);
       if (!/Jane A Doe/.test(text(main()))) return "the wrong student is left";
+      // The button counts what is on, so hiding the bar cannot hide a filter.
+      if (!byText("button", "Filter · 2", main())) return "the Filter button does not count two";
 
       // Actions read what is shown.
       click(byText("button", "Select all", main()));
@@ -397,11 +403,35 @@ CHECKS = [
       await openFall101();
       const chip = () => containing("button", "Registered in Fall 2026", main())[0];
       const menuRows = () => $$("label", main()).filter((l) => l.querySelector('input[type="checkbox"]'));
+      click(byText("button", "Filter", main()));
+      await waitFor("the filter bar", () => chip());
       click(chip());
       // The histories load on asking, not with the roster.
       await waitFor("the course menu", () => menuRows().length === 3, 9000);
       const opts = menuRows().map(text).join(" | ");
       if (opts !== "PHYS 1012 | PHYS 2261 | PHYS 4201") return "courses: " + opts;
+
+      // Searchable: the box has the keyboard, spaces do not matter, and a
+      // search offers to tick everything it found.
+      const box = $$('input[type="search"]', main())[0];
+      if (!box) return "the course menu has no search box";
+      await waitFor("the search box focused", () => document.activeElement === box);
+      const type = (v) => { const b = $$('input[type="search"]', main())[0];
+        b.value = v; b.dispatchEvent(new Event("input", { bubbles: true })); };
+      type("phys2");
+      await waitFor("PHYS 226 alone", () => menuRows().length === 1 &&
+        /PHYS 226/.test(text(menuRows()[0])));
+      type("PHY");
+      await waitFor("all three", () => menuRows().length === 3);
+      click(await waitFor("tick all", () => byText("button", "Tick all 3", main())));
+      await waitFor("three ticked", () =>
+        menuRows().filter((l) => l.querySelector("input").checked).length === 3);
+      // The search survives the redraw a tick causes.
+      if ($$('input[type="search"]', main())[0].value !== "PHY") return "the search was lost";
+      click(byText("button", "Untick all 3", main()));
+      await waitFor("none ticked", () =>
+        !menuRows().some((l) => l.querySelector("input").checked));
+      type("");
       click(menuRows().filter((l) => /PHYS 420/.test(text(l)))[0].querySelector("input"));
       await waitFor("John alone", () => $$("img", main()).length === 1);
       if (!/John Smith/.test(text(main()))) return "the wrong student is left";
@@ -409,6 +439,45 @@ CHECKS = [
       // A filtered view is a group waiting to be made.
       const btn = containing("button", "New group", side())[0];
       if (text(btn) !== "+ New group from these 1") return "group button: " + text(btn);
+      return true;
+    """),
+
+    ("shift-click selects a run of students, in the grid and the table", r"""
+      await openFall101();
+      const cards = () => $$("img", main()).map((i) => i.parentNode);
+      const tickOf = (c) => Array.from(c.children).filter((n) => n.title === "Select")[0];
+      const nSel = () => (/(\d+) selected/.exec(text(main())) || [0, "0"])[1];
+
+      // Tick the first, shift-click the last: all three, and nobody opened.
+      click(tickOf(cards()[0]));
+      await waitFor("one selected", () => nSel() === "1");
+      shiftClick(cards()[2]);
+      await waitFor("three selected", () => nSel() === "3");
+      if (/Transcript|Loading record/.test(text(rightPane())))
+        return "the shift-click opened the student";
+      // Shift-clicking a selected one clears the run back to the anchor.
+      shiftClick(cards()[1]);
+      await waitFor("the run cleared", () => nSel() === "1");
+      click(byText("button", "Clear", main()));
+
+      // The table runs in its own sort, from a student opened by a plain click.
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      click(byText("th", "Name ▲", main()) || $$("th", main())[2]);
+      await waitFor("descending", () => /John Smith/.test(text($$("tr", main())[1])));
+      const rows = () => $$("tr", main()).slice(1);
+      click(rows()[0]);                                   // John, opened
+      await waitFor("John in the pane", () => text(rightPane()).indexOf("John Smith") === 0, 9000);
+      shiftClick(rows()[1]);                              // through Mary-Jo
+      await waitFor("two selected", () => nSel() === "2");
+      const ticked = rows().map((r) => r.querySelector('input[type="checkbox"]').checked);
+      if (ticked.join() !== "true,true,false") return "ticked rows: " + ticked.join();
+      // The pane still shows the student opened before.
+      if (text(rightPane()).indexOf("John Smith") !== 0) return "the shift-click changed the pane";
+      // And from a ticked box, shift-ticking another box.
+      shiftClick(rows()[2].querySelector('input[type="checkbox"]'));
+      await waitFor("three selected", () => nSel() === "3");
+      click(byText("button", "Photos", main()));
       return true;
     """),
 

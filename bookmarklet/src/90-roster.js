@@ -5,10 +5,34 @@
  * reading — scanning majors, checking who is a senior, pulling an email.
  *
  * Both support the same two gestures: pick one student to open on the right,
- * and select a set to act on. The table adds drag-across-rows because a run of
- * rows is a thing you can sweep; the grid does not, because its photos are
- * drag handles for adding students to a group.
+ * and select a set to act on. Shift-click selects a run in either. The table
+ * also sweeps a run by dragging across rows; the grid does not, because its
+ * cards are drag handles for adding students to a group.
  */
+
+/* Shift-click selects every student from the last one touched to this one,
+ * in the order on screen — the table's sort, or the grid's order. "Touched"
+ * is the last ticked, opened, or stepped to with the arrow keys, so opening a
+ * student and shift-clicking another selects the two and everyone between.
+ *
+ * The run takes the state the clicked student is changing to, as Gmail does:
+ * shift-clicking a selected student clears the run instead. It does not open
+ * the student, because a shift-click is about the selection. */
+var selAnchor = null;
+
+function selectRun(s, want) {
+  var to = shownOrder.indexOf(s), from = shownOrder.indexOf(selAnchor);
+  if (to < 0) return;
+  if (from < 0) from = to;
+  var lo = Math.min(from, to), hi = Math.max(from, to);
+  for (var i = lo; i <= hi; i++) S.sel[shownOrder[i].key] = want;
+  selAnchor = s;
+}
+
+// The browser selects the text between the two clicks otherwise.
+function noShiftTextSelect(node) {
+  node.addEventListener("mousedown", function (ev) { if (ev.shiftKey) ev.preventDefault(); });
+}
 
 /* Dragging students to a group.
  *
@@ -69,7 +93,12 @@ function selectedStudents() {
 
 /* ---- Filters ---------------------------------------------------------------
  *
- * A row of buttons above the roster, one per field in FILTER_FIELDS. Each
+ * Behind a Filter button beside Photos and Table, because most views are
+ * read unfiltered and a permanent row of controls is in the way of reading
+ * them. The button counts the filters that are on, so a hidden filter never
+ * looks like the whole roster.
+ *
+ * Opened, a row of buttons, one per field in FILTER_FIELDS. Each
  * opens a short list of the values that occur in this view, with how many
  * students hold each, so there is nothing to type and no value to guess that
  * matches nobody. The counts are over the whole view rather than what the
@@ -79,6 +108,7 @@ function selectedStudents() {
  * tick, and the menu is drawn again open rather than closing under the cursor.
  */
 var filterOpen = null;
+var filterShown = false;    // the row of filter buttons, under the heading
 var filterLoading = null;   // {d, t} while registrations load for the filter
 
 function applyFilters() {
@@ -122,7 +152,6 @@ function filterBar() {
   var bar = el("div", { "data-bc-filter": "1", style: {
     display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap",
     margin: "-2px 0 10px", fontSize: "12px" } });
-  bar.appendChild(el("span", { text: "Filter", style: { color: "#6b7280", fontWeight: "600" } }));
   FILTER_FIELDS.forEach(function (f) {
     var picked = Object.keys(S.filter[f.key] || {});
     var on = picked.length > 0;
@@ -155,12 +184,21 @@ function filterBar() {
   return bar;
 }
 
+/* A long list gets a search box. The courses a class is registered for can
+ * run to dozens across every department, and the question is usually one
+ * department's worth: type "PHY" and the list is the PHYS courses, with one
+ * click to tick them all. Spaces are ignored, so "PHYS1" finds PHYS 101. */
+var filterQuery = {};       // field key -> what is typed in its menu's search
+var SEARCH_OVER = 6;        // options before a menu offers a search box
+
+function squash(t) { return String(t || "").toLowerCase().replace(/\s+/g, ""); }
+
 function filterMenu(f) {
   var menu = el("div", { style: {
     position: "absolute", top: "calc(100% + 4px)", left: "0", zIndex: "6",
     background: "#fff", border: "1px solid #c7d0dd", borderRadius: "8px",
     boxShadow: "0 8px 24px rgba(15,18,25,.16)", padding: "4px 0",
-    minWidth: "180px", maxHeight: "300px", overflowY: "auto" } });
+    minWidth: "200px", maxHeight: "320px", display: "flex", flexDirection: "column" } });
   if (f.history && filterLoading) {
     menu.appendChild(el("div", {
       text: "Loading registrations… " + filterLoading.d + "/" + filterLoading.t,
@@ -168,28 +206,73 @@ function filterMenu(f) {
     return menu;
   }
   var opts = filterOptions(S.everyone, f, curTerm());
-  if (!opts.length)
+  if (!opts.length) {
     menu.appendChild(el("div", { text: "Nothing to filter by",
       style: { padding: "8px 12px", color: "#9aa1ab" } }));
-  var picked = S.filter[f.key] || {};
-  opts.forEach(function (o) {
-    var row = el("label", { style: {
-      display: "flex", alignItems: "center", gap: "8px", padding: "5px 12px",
-      cursor: "pointer", whiteSpace: "nowrap" } });
-    var box = el("input", { type: "checkbox",
-      style: { margin: "0", accentColor: "#2a78d6", cursor: "pointer" } });
-    box.checked = !!picked[o.value];
-    box.onchange = function () {
-      var m = S.filter[f.key] = S.filter[f.key] || {};
-      if (box.checked) m[o.value] = true; else delete m[o.value];
-      renderMain();
-    };
-    row.appendChild(box);
-    row.appendChild(el("span", { text: o.value, style: { flex: "1 1 auto" } }));
-    row.appendChild(el("span", { text: String(o.n),
-      style: { color: "#9aa1ab", fontVariantNumeric: "tabular-nums" } }));
-    menu.appendChild(row);
-  });
+    return menu;
+  }
+
+  var search = null;
+  if (f.history || opts.length > SEARCH_OVER) {
+    search = el("input", { type: "search", placeholder: "Type to narrow…", style: {
+      margin: "4px 8px 6px", padding: "5px 8px", borderRadius: "6px",
+      border: "1px solid #c7d0dd", font: "inherit", fontSize: "12px", flex: "0 0 auto" } });
+    search.value = filterQuery[f.key] || "";
+    search.oninput = function () { filterQuery[f.key] = search.value; drawList(); };
+    menu.appendChild(search);
+    // Typing is the point of the box, so it has the keyboard whenever the menu
+    // is drawn: on opening, and again after a tick redraws the pane.
+    setTimeout(function () {
+      if (!document.body.contains(search)) return;
+      search.focus();
+      search.setSelectionRange(search.value.length, search.value.length);
+    }, 0);
+  }
+  var list = el("div", { style: { overflowY: "auto", flex: "1 1 auto" } });
+  menu.appendChild(list);
+
+  function tick(values, on) {
+    var m = S.filter[f.key] = S.filter[f.key] || {};
+    values.forEach(function (v) { if (on) m[v] = true; else delete m[v]; });
+    renderMain();
+  }
+
+  function drawList() {
+    list.innerHTML = "";
+    var q = squash(search ? search.value : "");
+    var picked = S.filter[f.key] || {};
+    var shown = opts.filter(function (o) { return !q || squash(o.value).indexOf(q) > -1; });
+    if (!shown.length) {
+      list.appendChild(el("div", { text: "No match",
+        style: { padding: "6px 12px", color: "#9aa1ab" } }));
+      return;
+    }
+    if (q && shown.length > 1) {
+      var vals = shown.map(function (o) { return o.value; });
+      var allOn = vals.every(function (v) { return picked[v]; });
+      var all = el("button", { text: (allOn ? "Untick all " : "Tick all ") + vals.length, style: {
+        display: "block", border: "0", background: "transparent", color: "#2a78d6",
+        cursor: "pointer", font: "inherit", fontSize: "12px", fontWeight: "600",
+        padding: "4px 12px 6px", textAlign: "left" } });
+      all.onclick = function () { tick(vals, !allOn); };
+      list.appendChild(all);
+    }
+    shown.forEach(function (o) {
+      var row = el("label", { style: {
+        display: "flex", alignItems: "center", gap: "8px", padding: "5px 12px",
+        cursor: "pointer", whiteSpace: "nowrap" } });
+      var box = el("input", { type: "checkbox",
+        style: { margin: "0", accentColor: "#2a78d6", cursor: "pointer" } });
+      box.checked = !!picked[o.value];
+      box.onchange = function () { tick([o.value], box.checked); };
+      row.appendChild(box);
+      row.appendChild(el("span", { text: o.value, style: { flex: "1 1 auto" } }));
+      row.appendChild(el("span", { text: String(o.n),
+        style: { color: "#9aa1ab", fontVariantNumeric: "tabular-nums" } }));
+      list.appendChild(row);
+    });
+  }
+  drawList();
   return menu;
 }
 
@@ -254,6 +337,22 @@ function renderMain() {
   });
   acts.appendChild(seg);
 
+  var nOn = filterActive(S.filter).length;
+  var fb = btn(nOn ? "Filter \u00b7 " + nOn : "Filter");
+  fb.setAttribute("data-bc-filter", "1");
+  if (nOn || filterShown) {
+    fb.style.borderColor = "#2a78d6";
+    fb.style.color = "#1d5fae";
+    fb.style.background = "#e7f0fd";
+  }
+  fb.title = filterShown ? "Hide the filters" : "Filter by matriculation, admit term or courses";
+  fb.onclick = function () {
+    filterShown = !filterShown;
+    filterOpen = null;
+    renderMain();
+  };
+  if (S.everyone.length) acts.appendChild(fb);
+
   var all = btn("Select all"); all.onclick = function () {
     S.students.forEach(function (s) { S.sel[s.key] = true; }); renderMain();
   };
@@ -267,7 +366,7 @@ function renderMain() {
   }
   head.appendChild(acts);
   main.appendChild(head);
-  if (S.everyone.length) main.appendChild(filterBar());
+  if (S.everyone.length && filterShown) main.appendChild(filterBar());
   // The sidebar's "new group from…" button counts the same selection, and
   // Select all / Clear redraw this pane without redrawing that one.
   updateSelCount();
@@ -331,7 +430,11 @@ function renderMain() {
     card.appendChild(el("div", { text: (s.majors || []).join(" / "), style: {
       fontSize: "10px", color: "#6b7280", lineHeight: "1.2",
       overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }));
-    card.onclick = function () { focusStudent(s); };
+    noShiftTextSelect(card);
+    card.onclick = function (ev) {
+      if (ev.shiftKey) { selectRun(s, !S.sel[s.key]); renderMain(); return; }
+      focusStudent(s);
+    };
 
     var tick = el("div", { text: on ? "✓" : "", title: "Select", style: {
       position: "absolute", top: "9px", left: "9px", width: "18px", height: "18px",
@@ -340,7 +443,8 @@ function renderMain() {
       fontSize: "12px", lineHeight: "16px", textAlign: "center", fontWeight: "700" } });
     tick.onclick = function (ev) {
       ev.stopPropagation();
-      S.sel[s.key] = !S.sel[s.key];
+      if (ev.shiftKey) selectRun(s, !S.sel[s.key]);
+      else { S.sel[s.key] = !S.sel[s.key]; selAnchor = s; }
       renderMain();
     };
     card.appendChild(tick);
@@ -529,6 +633,11 @@ function studentTable() {
     tr.draggable = on;
   }
 
+  function repaintRows() {
+    trOf.forEach(function (r) { paintRow(r.s, r.tr); });
+    updateSelCount();
+  }
+
   function applyDrag(toIdx) {
     var lo = Math.min(drag.from, toIdx), hi = Math.max(drag.from, toIdx);
     for (var i = 0; i < trOf.length; i++) {
@@ -565,6 +674,7 @@ function studentTable() {
       document.body.style.userSelect = "none";
       // The anchor row joins the selection the moment a drag begins.
       S.sel[trOf[drag.from].s.key] = drag.want;
+      selAnchor = trOf[drag.from].s;
       paintRow(trOf[drag.from].s, trOf[drag.from].tr);
     }
     ev.preventDefault();
@@ -584,6 +694,8 @@ function studentTable() {
     tr.draggable = on;
     tr.onmousedown = function (ev) {
       if (ev.button !== 0) return;
+      // A shift-click selects a run on click; it is not the start of a sweep.
+      if (ev.shiftKey) { ev.preventDefault(); return; }
       // A selected row is carried to a group by the browser's own drag, and
       // sweeping would fight it.
       if (S.sel[s.key]) return;
@@ -591,8 +703,9 @@ function studentTable() {
       document.addEventListener("mousemove", onMove, true);
       document.addEventListener("mouseup", onUp, true);
     };
-    tr.onclick = function () {
+    tr.onclick = function (ev) {
       if (Date.now() < suppressUntil) return;
+      if (ev.shiftKey) { selectRun(s, !S.sel[s.key]); repaintRows(); return; }
       focusStudent(s);
     };
 
@@ -603,7 +716,10 @@ function studentTable() {
     cb.onmousedown = function (ev) { ev.stopPropagation(); };
     cb.onclick = function (ev) {
       ev.stopPropagation();
+      // The box has already flipped itself, so its state is the one wanted.
+      if (ev.shiftKey) { selectRun(s, cb.checked); repaintRows(); return; }
       S.sel[s.key] = cb.checked;
+      selAnchor = s;
       paintRow(s, tr);
       updateSelCount();
     };
