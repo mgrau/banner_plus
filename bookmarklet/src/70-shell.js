@@ -226,6 +226,10 @@ homeLink.appendChild(el("span", { text: "✦", style: {
 homeLink.appendChild(el("span", { text: "What it does, and how to install it" }));
 drawer.appendChild(homeLink);
 
+// Quiet, at the foot: read when reporting a bug, not otherwise.
+drawer.appendChild(el("div", { text: "Banner Plus " + VERSION + (TESTING ? " (testing)" : ""),
+  style: { marginTop: "10px", fontSize: "11.5px", color: "#9aa1ab" } }));
+
 document.addEventListener("mousedown", function (ev) {
   if (!drawerIsOpen()) return;
   if (drawer.contains(ev.target) || ev.target === gearBtn) return;

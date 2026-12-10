@@ -24,6 +24,10 @@ try {
   if (mySrc) HOME = mySrc.replace(/[?#].*$/, "").replace(/[^/]*$/, "");
 } catch (e) {}
 
+/* Which release this is. build.py writes it in from the git tag; see
+ * version() there. Shown at the foot of Settings, for bug reports. */
+var VERSION = "__VERSION__";
+
 var DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 var DAY_ABBR = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 var DAY_LETTER = ["M", "T", "W", "R", "F", "S", "U"];
