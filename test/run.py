@@ -325,6 +325,51 @@ CHECKS = [
       return true;
     """),
 
+    ("a slow record does not land in the pane of the student clicked after it", r"""
+      await openFall101();
+      await fetch("/slow-history?uin=01234567");
+      const card = (re) => $$("img", main()).filter((i) => re.test(text(i.parentNode)))[0].parentNode;
+      click(card(/Jane A Doe/));
+      click(card(/John Smith/));
+      await waitFor("John's schedule", () => containing("tr", "PHYS 420", rightPane()).length);
+      // Jane's answer arrives after John's has been drawn. Wait for her
+      // fetch to finish all the way, then let its callbacks run.
+      const jane = S.students.filter((s) => s.uin === "01234567")[0];
+      await waitFor("Jane's record", () => jane.history &&
+        jane.history.some((c) => c.meetings && c.meetings.length), 6000);
+      await new Promise((r) => setTimeout(r));
+      if (!byText("div", "John Smith", rightPane())) return "the pane is no longer John's";
+      if (containing("tr", "PHYS 101", rightPane()).length)
+        return "Jane's PHYS 101 is drawn under John's name";
+      return true;
+    """),
+
+    ("a record Banner answered for somebody else is asked again, not shown", r"""
+      await openFall101();
+      await fetch("/cross-history");
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("the pane to finish", () => !/Loading record/.test(text(rightPane())));
+      if (containing("tr", "PHYS 101", rightPane()).length)
+        return "Jane's PHYS 101 is drawn as John's";
+      if (!containing("tr", "PHYS 420", rightPane()).length)
+        return "John's own schedule is missing: " + text(rightPane()).slice(0, 300);
+      return true;
+    """),
+
+    ("a record that is still somebody else's on a second ask says so", r"""
+      await openFall101();
+      await fetch("/cross-history?n=2");
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("the pane to finish", () => !/Loading record/.test(text(rightPane())));
+      const t = text(rightPane());
+      if (!/different student's record/.test(t)) return "no error shown: " + t.slice(0, 300);
+      if (/PHYS 101|Transcript/.test(t)) return "a record was drawn anyway: " + t.slice(0, 300);
+      // Nothing wrong was cached: asking again, with Banner behaving, works.
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("John's schedule", () => containing("tr", "PHYS 420", rightPane()).length);
+      return true;
+    """),
+
     ("the schedule names who teaches each course", r"""
       await openFall101();
       click($$("img", main())[0].parentNode);
@@ -878,7 +923,8 @@ INTERNAL = {"a term is current until a few days after its exams",
             "printed photo roster fits and carries a legend",
             "printed free-time sheet names who was left out",
             "the slider sets how many faces reach a printed row",
-            "the planner link carries the whole record in its fragment"}
+            "the planner link carries the whole record in its fragment",
+            "a slow record does not land in the pane of the student clicked after it"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -971,6 +1017,8 @@ def run_one(srv, url: str, timeout: int = 45) -> tuple[bool, str]:
     srv.warm = False           # every check gets a cold Banner session
     srv.student_warm = None
     srv.history_down = False
+    srv.history_crossed = 0
+    srv.history_slow = None
     srv.hits.clear()
     srv.navs.clear()
     profile = Path(tempfile.mkdtemp(prefix="bp-chrome-"))
