@@ -42,6 +42,24 @@ A change goes through four steps:
 4. **The maintainer promotes it to `main`** with a pull request from `testing`
    into `main`. Merging that one is the release.
 
+### Versions
+
+Releases are numbered with [semver](https://semver.org): `MAJOR.MINOR.PATCH`.
+A fix is a patch, a new feature a minor, and a change that takes something
+away or makes people relearn a screen a major. After merging the promotion,
+the maintainer tags `main` and pushes the tag:
+
+```bash
+git switch main && git pull
+git tag v1.2.0 && git push origin v1.2.0
+```
+
+Pushing the tag deploys again and publishes a GitHub Release listing the
+commits since the last one. Nothing in the repository holds the number:
+`bookmarklet/build.py` reads it from the tag. A build anywhere other than the
+tagged commit (testing, a dev build, `main` between releases) adds its commit,
+as in `1.2.0+abc1234`. Settings shows the number at the foot of the drawer.
+
 `main` is protected. Nobody pushes to it directly, and a pull request into it
 needs the tests to pass and the maintainer's approval. Never open a pull
 request from a feature branch straight into `main`.

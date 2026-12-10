@@ -145,6 +145,15 @@ CHECKS = [
       return true;
     """),
 
+    ("Settings names the version, filled in by the build", r"""
+      await booted();
+      const line = await waitFor("the version line", () =>
+        $$("div", drawer()).filter((n) => /^Banner Plus /.test(text(n)))[0]);
+      if (!/^Banner Plus \d+\.\d+\.\d+(\+[0-9a-f]{7})?$/.test(text(line)))
+        return "the version line reads: " + text(line);
+      return true;
+    """),
+
     ("with testing chosen, the regular bookmark opens the testing build", r"""
       await booted();
       localStorage.setItem("banner_plus_channel", "testing");
