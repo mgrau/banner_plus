@@ -116,6 +116,21 @@ function parsePathways(text, name) {
     }
     var p = current();
     var halves = line.split(/\s+after\s+/i);
+    /* "(fall)", "(spring)", "(fall, spring)": the terms a step is taught in.
+     * Unmarked, every term. Not being in a course that isn't running is not
+     * an advising error, and a student who failed a fall-only course in
+     * the fall has nothing to do about it until the next one. */
+    var offered = null, mo = /\(([^)]*)\)\s*$/.exec(halves[0]);
+    if (mo) {
+      var seasons = mo[1].toLowerCase().replace(/\bonly\b/g, " ").split(/[\s,\/]+|\band\b/)
+        .filter(Boolean);
+      if (!seasons.length || seasons.some(function (w) { return !/^(fall|spring|summer)$/.test(w); })) {
+        errors.push({ line: n, msg: "\"(" + mo[1] + ")\" is not a term: write (fall), (spring) or (fall, spring)" });
+        return;
+      }
+      offered = seasons;
+      halves[0] = halves[0].slice(0, mo.index);
+    }
     var codes = [], bad = null;
     halves[0].split("|").forEach(function (c) {
       c = c.trim();
@@ -148,7 +163,7 @@ function parsePathways(text, name) {
       if (at < 0) errors.push({ line: n, msg: "\"" + name + "\" is not on an earlier line" });
       else after.push({ step: at, same: same });
     });
-    p.steps.push({ codes: codes, after: after, line: n });
+    p.steps.push({ codes: codes, after: after, offered: offered, line: n });
   });
   out = out.filter(function (p) { return p.steps.length; });
   return { pathways: out, errors: errors };
@@ -237,8 +252,23 @@ function gradeOutcome(c, min) {
 /* Base statuses, worst first, then flags. A student has exactly one base
  * status and any of the flags. */
 var PW_OFF = "Off track", PW_BEHIND = "Behind", PW_ON = "On track", PW_DONE = "Complete";
-var PW_NOTPREF = "Not preferred", PW_RETAKE = "Retaking", PW_EARLY = "Could add (same term)";
-var PW_ORDER = [PW_OFF, PW_BEHIND, PW_NOTPREF, PW_RETAKE, PW_EARLY, PW_ON, PW_DONE];
+var PW_WAIT = "Waiting";
+var PW_NOTPREF = "Not preferred", PW_RETAKE = "Retaking", PW_MUST = "Must retake",
+    PW_EARLY = "Could add (same term)";
+var PW_ORDER = [PW_OFF, PW_BEHIND, PW_NOTPREF, PW_RETAKE, PW_MUST, PW_EARLY, PW_WAIT, PW_ON, PW_DONE];
+
+/* The season of a term code. ODU's codes end 10 for Fall, 20 for Spring and
+ * 30 for Summer (ENDPOINTS.md); anything else is a part-of-term, judged as
+ * though every course runs in it. */
+function termSeason(code) {
+  return { "10": "fall", "20": "spring", "30": "summer" }[String(code || "").slice(-2)] || null;
+}
+function offeredIn(st, season) {
+  return !st.offered || !season || st.offered.indexOf(season) > -1;
+}
+function offeredName(st) {
+  return st.offered.map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(" or ");
+}
 
 /* Where a student stands on a pathway in a term, from their history.
  *
@@ -284,18 +314,23 @@ function pathwayStatus(pw, history, termCode) {
   for (i = 0; i < n; i++) if (passed[i]) done[i] = true;
   for (i = 0; i < n; i++) if (done[i] || now[i]) imply(i);
 
-  var behind = [], early = [], notPref = [], retake = [];
+  var season = termSeason(termCode);
+  var behind = [], waiting = [], early = [], notPref = [], retake = [], must = [];
   steps.forEach(function (st, k) {
     if (now[k]) {
       if (tried[k] && !passed[k]) retake.push(st);
       if (!nowCodes[k].some(function (c) { return c.preferred; })) notPref.push(st);
       return;
     }
-    if (done[k] || !st.after.length) return;
+    if (done[k]) return;
+    // Failed and not back in it, whether or not it is running this term.
+    if (tried[k]) must.push(st);
+    if (!st.after.length) return;
     var strict = st.after.every(function (a) { return done[a.step]; });
     var withNow = st.after.every(function (a) { return done[a.step] || (a.same && now[a.step]); });
-    if (strict) behind.push(st);
-    else if (withNow) early.push(st);
+    var running = offeredIn(st, season);
+    if (strict) (running ? behind : waiting).push(st);
+    else if (withNow && running) early.push(st);
   });
 
   // The last line a student has reached, for ordering by progress.
@@ -306,18 +341,31 @@ function pathwayStatus(pw, history, termCode) {
   var complete = steps.every(function (st, k) { return used[k] || done[k]; });
   var taking = now.some(Boolean);
 
-  var base = complete ? PW_DONE : !taking ? PW_OFF : behind.length ? PW_BEHIND : PW_ON;
+  /* Taking nothing is off track only when there was something to take:
+   * with the next step not running this term, it is waiting. */
+  var base = complete ? PW_DONE :
+             !taking ? (!behind.length && waiting.length ? PW_WAIT : PW_OFF) :
+             behind.length ? PW_BEHIND : PW_ON;
   var flags = [];
   if (!complete) {
     if (notPref.length) flags.push(PW_NOTPREF);
     if (retake.length) flags.push(PW_RETAKE);
+    if (must.length) flags.push(PW_MUST);
     if (early.length) flags.push(PW_EARLY);
   }
 
   var notes = [];
   if (base === PW_OFF && reached < 0) notes.push("nothing on the pathway yet");
   else if (base === PW_OFF) notes.push("last reached " + stepName(steps[reached]));
-  if (behind.length) notes.push("not in " + behind.map(stepName).join(", "));
+  // A failed step says "retake", which already says "not in".
+  var missing = behind.filter(function (st) { return must.indexOf(st) < 0; });
+  if (missing.length) notes.push("not in " + missing.map(stepName).join(", "));
+  must.forEach(function (st) {
+    notes.push("retake " + stepName(st) + (st.offered ? " (" + offeredName(st) + ")" : ""));
+  });
+  waiting.forEach(function (st) {
+    if (must.indexOf(st) < 0) notes.push(stepName(st) + " next offered in " + offeredName(st));
+  });
   notPref.forEach(function (st) {
     notes.push("in " + nowCodes[steps.indexOf(st)].map(function (c) { return c.code; }).join(", ") +
                " rather than " + stepName(st));
@@ -350,7 +398,7 @@ var PW_TONE = {
 };
 function statusTone(v) {
   return v === PW_OFF || v === PW_BEHIND ? "bad" :
-         v === PW_NOTPREF || v === PW_RETAKE ? "warn" :
+         v === PW_NOTPREF || v === PW_RETAKE || v === PW_MUST ? "warn" :
          PW_ORDER.indexOf(v) > -1 ? "good" : null;
 }
 // A student's colour is the worst of their statuses.
@@ -359,14 +407,15 @@ function pathwayTone(r) {
   return tones.indexOf("bad") > -1 ? "bad" : tones.indexOf("warn") > -1 ? "warn" : "good";
 }
 
-/* Worst first: off track, behind, the warnings (not preferred, retaking), on
- * track, complete. Then furthest along. The order the table sorts by and the
+/* Worst first: off track, behind, the warnings (not preferred, retaking,
+ * must retake), waiting, on track, complete. Then furthest along. The order the table sorts by and the
  * report lists in. */
 function pathwayRank(r) {
   if (r.base === PW_OFF) return 0;
   if (r.base === PW_BEHIND) return 1;
-  if (r.base === PW_DONE) return 4;
-  return pathwayTone(r) === "warn" ? 2 : 3;
+  if (r.base === PW_DONE) return 5;
+  if (pathwayTone(r) === "warn") return 2;
+  return r.base === PW_WAIT ? 3 : 4;
 }
 function pathwayCompare(a, b) {
   return pathwayRank(a) - pathwayRank(b) || b.reached - a.reached;

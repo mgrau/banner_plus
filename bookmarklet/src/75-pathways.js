@@ -19,7 +19,8 @@ var PATHWAY_EXAMPLE = [
   "MATH 211",
   "MATH 212",
   "PHYS 261 | PHYS 226 | PHYS 231?  after MATH 211 (same term)",
-  "PHYS 262 | PHYS 227 | PHYS 232?  after PHYS 261, MATH 212"
+  "PHYS 262 | PHYS 227 | PHYS 232?  after PHYS 261, MATH 212",
+  "PHYS 323 (fall)"
 ].join("\n");
 
 function pathwaysBlurb() {
@@ -114,7 +115,9 @@ function showPathwayEditor(onSaved) {
           "one that counts but isn\u2019t preferred. Where two sequences run side by " +
           "side, \u201cafter\u201d names a line\u2019s prerequisites instead, by any of " +
           "their courses; \u201c(same term)\u201d allows one taken alongside, and " +
-          "\u201cafter nothing\u201d starts a second ladder. \u201cgrade\u201d sets the " +
+          "\u201cafter nothing\u201d starts a second ladder. \u201c(fall)\u201d, " +
+          "\u201c(spring)\u201d or \u201c(fall, spring)\u201d after a course says when it " +
+          "is taught; unmarked, every term. \u201cgrade\u201d sets the " +
           "lowest passing grade (C if left out)." }));
 
   var area = el("textarea", { spellcheck: "false", style: {

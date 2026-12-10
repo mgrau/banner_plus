@@ -486,6 +486,30 @@ CHECKS = [
         if (note && !note.test(r.notes.join("; "))) return what + ": notes say " + r.notes.join("; ");
       }
 
+      // A course taught only in the fall. In the spring, nobody is behind on it,
+      // and a student who failed it has nothing to do until the fall.
+      const fall = parsePathways("PHYS 262\nPHYS 323 (fall)").pathways[0];
+      if (fall.steps[1].offered.join() !== "fall") return "offered: " + JSON.stringify(fall.steps[1]);
+      const terms = [
+        ["failed in the fall, judged in the spring", "202620",
+         [row("202510", "PHYS 262", "B"), row("202610", "PHYS 323", "D")],
+         "Waiting,Must retake", /^retake PHYS 323 \(Fall\)$/],
+        ["passed Physics II in the fall, judged in the spring", "202620",
+         [row("202610", "PHYS 262", "B")], "Waiting", /^PHYS 323 next offered in Fall$/],
+        ["failed, and not back in it the next fall", "202710",
+         [row("202510", "PHYS 262", "B"), row("202610", "PHYS 323", "C-")],
+         "Off track,Must retake", /retake PHYS 323 \(Fall\)/],
+        ["failed, and back in it the next fall", "202710",
+         [row("202510", "PHYS 262", "B"), row("202610", "PHYS 323", "F"), row("202710", "PHYS 323")],
+         "On track,Retaking", /^retaking PHYS 323$/]];
+      for (const [what, t, h, want, note] of terms) {
+        const r = pathwayStatus(fall, h, t);
+        if (r.statuses.join() !== want) return what + ": " + r.statuses.join() + " · " + r.notes.join("; ");
+        if (!note.test(r.notes.join("; "))) return what + ": notes say " + r.notes.join("; ");
+      }
+      if (!/is not a term/.test(JSON.stringify(parsePathways("PHYS 323 (autumn)").errors)))
+        return "(autumn) was taken for a term";
+
       // Sorted off track, behind, not preferred, on track, complete.
       const ranked = [
         [row("202610", "PHYS 262", "B")],
@@ -1514,7 +1538,7 @@ CHECKS = [
       return true;
     """),
 
-    ("the pathway report groups students by how far along they are", r"""
+    ("the pathway report lists off track first and complete last", r"""
       await openFall101();
       await hydrate(S.students, curTerm());
       const list = parsePathways("pathway Test ladder\nMATH 211\n" +
@@ -1524,9 +1548,27 @@ CHECKS = [
       if (!/size:letter landscape/.test(html)) return "not landscape";
       if (!/<b style="color:#b3261e">2<\/b> Behind/.test(html)) return "no count of two behind, in red";
       if (!/background:#fff3cc;color:#7a5800">On track/.test(html)) return "John's not-preferred status is not yellow";
-      // Furthest first: John reached PHYS 420, Jane PHYS 232, Mary-Jo PHYS 101.
-      const order = ["Reached PHYS 420 (1)", "John Smith", "Reached PHYS 232 (1)", "Jane A Doe",
-                     "not in PHYS 420", "Reached PHYS 101 (1)", "Mary-Jo O&#39;Brien|Mary-Jo O'Brien"];
+      // Worst first: the two behind, Jane further along than Mary-Jo, then John,
+      // whose not-preferred course needs a look. Nothing is complete or off track.
+      const order = [">Behind (2)<", "Jane A Doe", "<td>PHYS 232</td>", "not in PHYS 420",
+                     "Mary-Jo O&#39;Brien|Mary-Jo O'Brien", "<td>PHYS 101 / PHYS 226|<td>PHYS 101</td>",
+                     ">Needs a look (1)<", "John Smith"];
+      if (/>Off track \(|>Complete \(/.test(html)) return "a group with nobody in it was printed";
+      // Every group, top to bottom, from invented students judged in the spring.
+      const r = (t, c, g) => ({ termCode: t, course: c, final: g || "" });
+      const ladder = parsePathways("MATH 211\nMATH 212\nPHYS 261 after MATH 211\n" +
+        "PHYS 323 (fall) after PHYS 261, MATH 212").pathways;
+      const made = (name, history) => ({ name, uin: "", majors: [], key: name, history });
+      const all = pathwayReportDoc([
+        made("Zed Complete", [r("202610", "PHYS 323", "A")]),
+        made("Yan Ontrack", [r("202610", "MATH 211", "B"), r("202620", "PHYS 261"), r("202620", "MATH 212")]),
+        made("Xia Waiting", [r("202610", "PHYS 261", "B"), r("202610", "MATH 212", "B")]),
+        made("Wes Offtrack", [r("202610", "MATH 211", "B")]),
+        made("Val Behind", [r("202610", "MATH 211", "B"), r("202620", "MATH 212")])],
+        ladder, "202620", "Spring 2027", "Invented");
+      const heads = (all.match(/>(Off track|Behind|Needs a look|Waiting|On track|Complete) \(\d\)</g) || []).join("");
+      if (heads !== ">Off track (1)<>Behind (1)<>Waiting (1)<>On track (1)<>Complete (1)<")
+        return "groups: " + heads;
       let at = 0;
       for (const w of order) {
         const i = Math.max(...w.split("|").map((x) => html.indexOf(x, at)));
@@ -1565,7 +1607,7 @@ INTERNAL = {"a term is current until a few days after its exams",
             "the planner link carries the whole record in its fragment",
             "a slow record does not land in the pane of the student clicked after it",
             "a pathway judges a term by what was passed and what is being taken",
-            "the pathway report groups students by how far along they are"}
+            "the pathway report lists off track first and complete last"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case

@@ -169,10 +169,13 @@ function openDoc(html, andPrint, into) {
 
 /* Where each student stands on each pathway, for an advising meeting.
  *
- * Grouped by how far along they are, furthest first, because the question in
- * the room is "who is where", and a sheet sorted by name answers it one row
- * at a time. Within a group the problems come first. Landscape, because the
- * notes are sentences. */
+ * Grouped by status, worst first: the students who need something done are
+ * the reason for printing it, so they are at the top and the complete ones
+ * at the bottom. How far along each is gets a column, and within a status
+ * the furthest along come first. Landscape, because the notes are sentences. */
+
+// The report's groups, in pathwayRank's order.
+var PW_GROUPS = [PW_OFF, PW_BEHIND, "Needs a look", PW_WAIT, PW_ON, PW_DONE];
 
 function pathwayReportDoc(students, list, termCode, termLabel, title) {
   var css = "@page{size:letter landscape;margin:.45in}" +
@@ -199,38 +202,36 @@ function pathwayReportDoc(students, list, termCode, termLabel, title) {
     }).join("");
     body += "<h2>" + esc(pw.name) + '</h2><div class="counts">' + counts + "</div>";
 
-    // Furthest first: the last line reached, Complete above all of them.
     var groups = {};
     rows.forEach(function (x) {
-      var k = !x.r ? -3 : x.r.base === PW_DONE ? pw.steps.length : x.r.reached;
+      var k = x.r ? pathwayRank(x.r) : PW_GROUPS.length;
       (groups[k] = groups[k] || []).push(x);
     });
-    Object.keys(groups).map(Number).sort(function (a, b) {
-      if (a === -3 || b === -3) return a === -3 ? 1 : -1;
-      return b - a;
-    }).forEach(function (k) {
+    Object.keys(groups).map(Number).sort(function (a, b) { return a - b; }).forEach(function (k) {
       var g = groups[k];
-      var head = k === -3 ? NO_RECORD : g[0].r.base === PW_DONE ? PW_DONE :
-        k < 0 ? "Nothing on the pathway yet" : "Reached " + g[0].r.reachedName;
+      var head = PW_GROUPS[k] || NO_RECORD;
+      var tone = PW_TONE[statusTone(head)] || (k === 2 ? PW_TONE.warn : null);
       g.sort(function (a, b) {
-        return (a.r && b.r ? pathwayCompare(a.r, b.r) : 0) || byName(a.s, b.s);
+        return (a.r && b.r ? b.r.reached - a.r.reached : 0) || byName(a.s, b.s);
       });
-      body += "<h3>" + esc(head) + " (" + g.length + ')</h3><table class="pw">' +
-        '<col style="width:18%"><col style="width:9%"><col style="width:16%">' +
-        '<col style="width:13%"><col style="width:16%"><col style="width:28%">' +
-        "<tr><th>Name</th><th>UIN</th><th>Major</th><th>Status</th>" +
+      body += '<h3 style="color:' + (tone ? tone.ink : "#41556f") + '">' + esc(head) +
+        " (" + g.length + ')</h3><table class="pw">' +
+        '<col style="width:17%"><col style="width:8%"><col style="width:13%"><col style="width:12%">' +
+        '<col style="width:12%"><col style="width:13%"><col style="width:25%">' +
+        "<tr><th>Name</th><th>UIN</th><th>Major</th><th>Reached</th><th>Status</th>" +
         "<th>On the pathway in " + esc(termLabel) + "</th><th>Notes</th></tr>";
       g.forEach(function (x) {
         var r = x.r;
         body += "<tr><td><b>" + esc(x.s.name) + "</b></td>" +
           '<td class="uin">' + esc(x.s.uin || "") + "</td>" +
           "<td>" + esc((x.s.majors || []).join(" / ")) + "</td>" +
-          (r ? '<td><span class="st" style="background:' + PW_TONE[pathwayTone(r)].bg +
+          (r ? "<td>" + esc(r.reachedName || "\u2014") + "</td>" +
+               '<td><span class="st" style="background:' + PW_TONE[pathwayTone(r)].bg +
                ";color:" + PW_TONE[pathwayTone(r)].fg + '">' + esc(r.base) + "</span>" +
                (r.flags.length ? '<div class="fl">' + esc(r.flags.join(", ")) + "</div>" : "") + "</td>" +
                "<td>" + esc(r.taking.join(", ") || "\u2014") + "</td>" +
                "<td>" + esc(r.notes.join("; ")) + "</td>"
-             : "<td>" + esc(NO_RECORD) + "</td><td></td><td>" + esc(x.s.historyError || "") + "</td>") +
+             : "<td></td><td>" + esc(NO_RECORD) + "</td><td></td><td>" + esc(x.s.historyError || "") + "</td>") +
           "</tr>";
       });
       body += "</table>";
