@@ -695,6 +695,9 @@ CHECKS = [
       await waitFor("roster", () => $$("img", main()).length >= 1, 9000);
       if (!/Linh Nguyen/.test(text(main()))) return "group roster: " + text(main()).slice(0, 200);
       // A pasted student has no CRN, so this exercises the CRN-free endpoints.
+      // The major arrives after the photos, so it is waited for, not read.
+      await waitFor("the major for a group member", () => /Chemistry/.test(text(main())), 9000)
+        .catch(() => null);
       if (!/Chemistry/.test(text(main()))) return "major not filled in for a group member";
       return true;
     """),
@@ -798,6 +801,9 @@ CHECKS = [
     ("dragging a student onto a group adds them", r"""
       await makeGroup("Drop target");
       await openFall101();
+      // The photo pass ends by writing the status line, which would replace
+      // the "added to" message if it landed after the drop.
+      await waitFor("the photos to finish", () => /^\d+ students/.test(status()), 9000);
       const img = $$("img", main())[0];
       const dt = new DataTransfer();
       img.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
@@ -805,7 +811,8 @@ CHECKS = [
       grp.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
       grp.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: dt }));
       img.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
-      await sleep(80);
+      await waitFor("the drop to be reported", () => /added to Drop target/.test(status()))
+        .catch(() => null);
       if (!/added to Drop target/.test(status())) return "status says: " + status();
       if (!/1 students/.test(text(groupRows()[0]))) return "group shows " + text(groupRows()[0]);
       return true;
