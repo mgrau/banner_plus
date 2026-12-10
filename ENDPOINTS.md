@@ -207,6 +207,19 @@ which is what that gap produces. The name is now compared by surname (see
 and a name were there to check, and the keys `studentProfile` carried, with
 no values. Those keys in a real session would settle which fields ODU sends.
 
+**Then: one history request at a time.** With the name check live, records
+were still a classmate's, with no error. So the answer can't be relied on to
+name its student. The likely cause is that Banner answers from a current
+student it keeps in the login session (its own registration history page has
+no student in its address), and requests about other students that are in
+flight at the same time change it. The console now sends a history request
+only when nothing else about a student is in flight, and starts nothing about
+a student until it's answered (`laneRun` in `20-api.js`). The stub's
+`/session-student` mode behaves this way, and reproduces the reported mix-up
+without the lane. That Banner really works like this is inferred from the
+symptom, not seen in its code. A Banner tab open on another student in the
+same browser shares the session, and nothing here can keep that one apart.
+
 The UIN check came first: A
 student pane, mostly in groups, has shown another student's schedule. The
 console now refuses an answer that names a different `bannerId`, asks once

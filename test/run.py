@@ -1035,6 +1035,24 @@ CHECKS = [
       return true;
     """),
 
+    ("with Banner answering from the session's student, every record is still the student's own", r"""
+      // Records for the whole class at once, while the photos are still
+      // coming in: the load that crossed answers in a real session.
+      await booted();
+      await fetch("/session-student");
+      click(sectionRows().filter((r) => /PHYS 101/.test(text(r)))[0]);
+      await waitFor("the roster", () => S.students.length === 3);
+      const list = S.students.slice();
+      await hydrate(list, curTerm());
+      const own = { "01234567": "MATH 211", "01234568": "PHYS 420", "01234569": "CHEM 121" };
+      for (const s of list) {
+        const courses = (s.history || []).map((c) => c.course);
+        if (courses.indexOf(own[s.uin]) < 0)
+          return s.name + " got " + (courses.join(", ") || "nothing");
+      }
+      return true;
+    """),
+
     ("a record named only by name is still checked against the student", r"""
       // The UIN check alone skipped an answer with no bannerId, and drew it.
       await openFall101();
@@ -1937,6 +1955,7 @@ CHECKS = [
 # These checks reach into the console's own scope, which a bookmarklet
 # does not expose. They run with the IIFE opened up; see harness().
 INTERNAL = {"a term is current until a few days after its exams",
+            "with Banner answering from the session's student, every record is still the student's own",
             "a name in another form still fits, and a classmate's doesn't",
             "printed photo roster fits and carries a legend",
             "printed free-time sheet names who was left out",
@@ -2043,6 +2062,8 @@ def run_one(srv, url: str, timeout: int = 45) -> tuple[bool, str]:
     srv.grid_crossed = 0
     srv.roster_shuffled = False
     srv.profile_name_only = False
+    srv.session_mode = False
+    srv.current_student = None
     srv.hits.clear()
     srv.navs.clear()
     profile = Path(tempfile.mkdtemp(prefix="bp-chrome-"))
