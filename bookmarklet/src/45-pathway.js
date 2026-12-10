@@ -11,31 +11,68 @@
  * types, kept in localStorage like groups, so a chemistry advisor's ladder is
  * as welcome as a physics one and a department shares one by pasting it:
  *
- *   pathway Physics majors
  *   grade C
  *   MATH 162M
- *   MATH 163 | MATH 166      after MATH 162M
- *   MATH 211                 after MATH 163
+ *   MATH 163 | MATH 166
+ *   MATH 211
  *   PHYS 261 | PHYS 231?     after MATH 211 (same term)
  *
- * "|" separates interchangeable courses, "?" marks one that counts but is not
- * the one to steer a student to, and "after" lists a step's prerequisites,
- * comma-separated, each named by any of its courses. "(same term)" allows a
- * prerequisite taken alongside, as with an override. A prerequisite has to be
- * on an earlier line, which keeps a pathway free of cycles without having to
- * look for them.
+ * Each line comes after the one above it, so a straight ladder needs nothing
+ * more. "|" separates interchangeable courses, and "?" marks one that counts
+ * but is not the one to steer a student to. "after" is for the lines that do
+ * not simply follow the one above, where two sequences run side by side and
+ * cross: it names a line's prerequisites, comma-separated, each by any of its
+ * courses. "(same term)" allows a prerequisite taken alongside, as with an
+ * override, and "after nothing" starts a second ladder. A prerequisite has
+ * to be on an earlier line, which keeps a pathway free of cycles without
+ * having to look for them.
  */
 
+/* Saved as a list of named pathways, [{name, text, on}], each with its own
+ * text. A pathway that is off stays saved but makes no filter, column or
+ * report: an astrophysics ladder is not wanted on a chemistry roster. */
 var PATHWAY_KEY = "banner_console_pathways";
 
-function loadPathwayText() {
+function loadPathwayRaw() {
   try { return localStorage.getItem(PATHWAY_KEY) || ""; } catch (e) { return ""; }
 }
-function savePathwayText(t) {
+
+function loadPathwayEntries(raw) {
+  raw = raw == null ? loadPathwayRaw() : raw;
+  if (!raw.trim()) return [];
+  if (raw.charAt(0) !== "[") return splitPathwayText(raw);
+  var list;
+  try { list = JSON.parse(raw); } catch (e) { return []; }
+  return (Array.isArray(list) ? list : []).filter(function (e) {
+    return e && typeof e.name === "string" && typeof e.text === "string";
+  }).map(function (e) { return { name: e.name, text: e.text, on: e.on !== false }; });
+}
+
+/* The first version kept every pathway in one text, each under a "pathway
+ * Name" line. Read as separate pathways, so nothing typed then is lost. */
+function splitPathwayText(raw) {
+  var out = [], cur = null;
+  raw.split(/\r?\n/).forEach(function (line) {
+    var m = /^\s*pathway\s+(.+)$/i.exec(line);
+    if (m) { cur = { name: m[1].trim(), text: "", on: true }; out.push(cur); return; }
+    if (!cur) { cur = { name: "Pathway", text: "", on: true }; out.push(cur); }
+    cur.text += (cur.text ? "\n" : "") + line;
+  });
+  return out.map(function (e) { e.text = e.text.trim(); return e; })
+            .filter(function (e) { return e.text; });
+}
+
+function savePathwayEntries(list) {
   try {
-    if (String(t || "").trim()) localStorage.setItem(PATHWAY_KEY, t);
+    if (list.length) localStorage.setItem(PATHWAY_KEY, JSON.stringify(list));
     else localStorage.removeItem(PATHWAY_KEY);
   } catch (e) {}
+}
+
+// One saved pathway, read. Its name is in the list, not in its text.
+function parsePathwayEntry(e) {
+  var r = parsePathways(e.text, e.name);
+  return { pathway: r.pathways[0] || null, errors: r.errors };
 }
 
 /* A course code in its parts. Banner writes ODU's general-education courses
@@ -53,16 +90,20 @@ function courseMatches(want, course) {
 
 /* Text to pathways, with an error per line it could not read rather than a
  * refusal of the whole: the editor shows them beside what did parse. */
-function parsePathways(text) {
+function parsePathways(text, name) {
   var out = [], errors = [], cur = null;
   function current() {
-    if (!cur) { cur = { name: "Pathway", grade: "C", steps: [] }; out.push(cur); }
+    if (!cur) { cur = { name: name || "Pathway", grade: "C", steps: [] }; out.push(cur); }
     return cur;
   }
   String(text || "").split(/\r?\n/).forEach(function (raw, i) {
     var line = raw.replace(/#.*$/, "").trim(), n = i + 1, m;
     if (!line) return;
     if ((m = /^pathway\s+(.+)$/i.exec(line))) {
+      if (name) {
+        errors.push({ line: n, msg: "a pathway is named in the list, not in its text" });
+        return;
+      }
       cur = { name: m[1].trim(), grade: "C", steps: [] };
       out.push(cur);
       return;
@@ -90,7 +131,11 @@ function parsePathways(text) {
       return;
     }
     var after = [];
-    (halves[1] ? halves[1].split(",") : []).forEach(function (ref) {
+    var refs = halves[1] ? halves[1].trim() : null;
+    // No "after": the line above. "after nothing": no prerequisite at all.
+    if (refs === null && p.steps.length) after.push({ step: p.steps.length - 1, same: false });
+    if (refs && /^nothing$/i.test(refs)) refs = null;
+    (refs ? refs.split(",") : []).forEach(function (ref) {
       var same = /\(\s*same\s+term\s*\)/i.test(ref);
       var name = ref.replace(/\(\s*same\s+term\s*\)/i, "").trim();
       var want = courseParts(name);
@@ -160,10 +205,13 @@ function suggestCourses(typed, max) {
     .map(function (code) { return { code: code, title: known[code] }; });
 }
 
-var pathwayCache = { text: null, list: [] };
+// The pathways that are on, read; what every filter, column and report uses.
+var pathwayCache = { raw: null, list: [] };
 function pathways() {
-  var t = loadPathwayText();
-  if (t !== pathwayCache.text) pathwayCache = { text: t, list: parsePathways(t).pathways };
+  var raw = loadPathwayRaw();
+  if (raw !== pathwayCache.raw) pathwayCache = { raw: raw,
+    list: loadPathwayEntries(raw).filter(function (e) { return e.on; })
+      .map(function (e) { return parsePathwayEntry(e).pathway; }).filter(Boolean) };
   return pathwayCache.list;
 }
 
@@ -292,9 +340,36 @@ function pathwaySummary(r) {
   return r.statuses.join(", ") + (r.notes.length ? " · " + r.notes.join("; ") : "");
 }
 
-// Worst first, then furthest along: the order a report and a sort want.
+/* One colour per student, for the table and the printed sheet: red needs
+ * action, yellow needs a look, green is fine. Behind is red with Off track,
+ * because both mean a course that should be on the schedule is not. */
+var PW_TONE = {
+  bad:  { bg: "#fde7e5", fg: "#a3221b", ink: "#b3261e" },
+  warn: { bg: "#fff3cc", fg: "#7a5800", ink: "#9a6b00" },
+  good: { bg: "#e3f4e7", fg: "#1d6b32", ink: "#1d7a35" }
+};
+function statusTone(v) {
+  return v === PW_OFF || v === PW_BEHIND ? "bad" :
+         v === PW_NOTPREF || v === PW_RETAKE ? "warn" :
+         PW_ORDER.indexOf(v) > -1 ? "good" : null;
+}
+// A student's colour is the worst of their statuses.
+function pathwayTone(r) {
+  var tones = r.statuses.map(statusTone);
+  return tones.indexOf("bad") > -1 ? "bad" : tones.indexOf("warn") > -1 ? "warn" : "good";
+}
+
+/* Worst first: off track, behind, the warnings (not preferred, retaking), on
+ * track, complete. Then furthest along. The order the table sorts by and the
+ * report lists in. */
+function pathwayRank(r) {
+  if (r.base === PW_OFF) return 0;
+  if (r.base === PW_BEHIND) return 1;
+  if (r.base === PW_DONE) return 4;
+  return pathwayTone(r) === "warn" ? 2 : 3;
+}
 function pathwayCompare(a, b) {
-  return PW_ORDER.indexOf(a.base) - PW_ORDER.indexOf(b.base) || b.reached - a.reached;
+  return pathwayRank(a) - pathwayRank(b) || b.reached - a.reached;
 }
 
 /* A pathway is a filter field like the others, one per pathway, after the

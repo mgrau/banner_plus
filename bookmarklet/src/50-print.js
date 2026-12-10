@@ -173,9 +173,6 @@ function openDoc(html, andPrint, into) {
  * the room is "who is where", and a sheet sorted by name answers it one row
  * at a time. Within a group the problems come first. Landscape, because the
  * notes are sentences. */
-var PW_INK = {};
-PW_INK[PW_OFF] = "#b3261e"; PW_INK[PW_BEHIND] = "#a15c00";
-PW_INK[PW_ON] = "#1d7a35"; PW_INK[PW_DONE] = "#5b6675";
 
 function pathwayReportDoc(students, list, termCode, termLabel, title) {
   var css = "@page{size:letter landscape;margin:.45in}" +
@@ -185,7 +182,7 @@ function pathwayReportDoc(students, list, termCode, termLabel, title) {
     ".pw th{text-align:left;font-size:7.3pt;color:#5b6675;font-weight:600;border-bottom:1px solid #222;padding:2px 4px}" +
     ".pw td{padding:3px 4px;border-bottom:.5px solid #d8dde5;vertical-align:top}" +
     ".pw tr{break-inside:avoid;page-break-inside:avoid}" +
-    ".st{font-weight:700}.fl{font-size:7.3pt;color:#5b6675}" +
+    ".st{font-weight:700;padding:0 4px;border-radius:3px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.fl{font-size:7.3pt;color:#5b6675}" +
     ".counts{display:flex;flex-wrap:wrap;gap:.18in;font-size:8.3pt;margin:.02in 0 .06in}";
   var body = "";
   list.forEach(function (pw) {
@@ -197,7 +194,8 @@ function pathwayReportDoc(students, list, termCode, termLabel, title) {
       (x.r ? x.r.statuses : [NO_RECORD]).forEach(function (v) { n[v] = (n[v] || 0) + 1; });
     });
     var counts = PW_ORDER.concat([NO_RECORD]).filter(function (v) { return n[v]; }).map(function (v) {
-      return '<span><b style="color:' + (PW_INK[v] || "#41556f") + '">' + n[v] + "</b> " + esc(v) + "</span>";
+      var tone = PW_TONE[statusTone(v)];
+      return '<span><b style="color:' + (tone ? tone.ink : "#41556f") + '">' + n[v] + "</b> " + esc(v) + "</span>";
     }).join("");
     body += "<h2>" + esc(pw.name) + '</h2><div class="counts">' + counts + "</div>";
 
@@ -227,7 +225,8 @@ function pathwayReportDoc(students, list, termCode, termLabel, title) {
         body += "<tr><td><b>" + esc(x.s.name) + "</b></td>" +
           '<td class="uin">' + esc(x.s.uin || "") + "</td>" +
           "<td>" + esc((x.s.majors || []).join(" / ")) + "</td>" +
-          (r ? '<td><span class="st" style="color:' + PW_INK[r.base] + '">' + esc(r.base) + "</span>" +
+          (r ? '<td><span class="st" style="background:' + PW_TONE[pathwayTone(r)].bg +
+               ";color:" + PW_TONE[pathwayTone(r)].fg + '">' + esc(r.base) + "</span>" +
                (r.flags.length ? '<div class="fl">' + esc(r.flags.join(", ")) + "</div>" : "") + "</td>" +
                "<td>" + esc(r.taking.join(", ") || "\u2014") + "</td>" +
                "<td>" + esc(r.notes.join("; ")) + "</td>"
