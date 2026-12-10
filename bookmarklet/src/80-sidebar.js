@@ -1,15 +1,17 @@
 /* ---- The sidebar and the group editor -------------------------------------
  *
- * Your sections for the selected term, then your groups. A group in this list
- * is also a drop target: select students in the roster and drag them here to
- * add them.
+ * Your sections for the selected term, then your groups. Click one to open
+ * it; shift-click (or Cmd/Ctrl-click) more to see them together as one roster.
+ * A group in this list is also a drop target: select students in the roster
+ * and drag them here to add them.
  *
  * Four ways to build a group, because people arrive holding different things:
  *
  *   drag      students from a roster onto a group, or onto "New group" when
  *             there is not a group yet
  *   selection whoever is ticked in the roster, straight from this pane
- *   classes   tick two or more classes and combine their rosters
+ *   view      shift-click classes and groups into one view, then make a
+ *             group of everyone in it
  *   by hand   search by name, or paste UINs
  *
  * The first three all end in the same editor as the last, prefilled. Building
@@ -26,31 +28,21 @@
  * read.
  */
 
-function sectionKey(sec) { return (sec.term || S.term) + ":" + sec.crn; }
-
-function pickedSections() {
-  return S.sections.filter(function (s) { return S.selSections[sectionKey(s)]; });
-}
-
 /* What "New group" would build a group out of, right now.
  *
- * Ticked classes win over a ticked roster, because the two states are not
- * equally deliberate: the roster selection is also what Print and Scheduling
- * act on, so it is often left over from doing one of those, while ticking a
- * class box has exactly one purpose. Neither is guessed at silently — the
- * button says which it is about to use, so the answer is on screen before the
- * click rather than after it.
+ * A selection wins over the view it was made in: ticking students is the more
+ * specific thing to have done. With nothing ticked, a view of several classes
+ * offers everyone in it, which is how a cohort gets described — the students
+ * who took any of these three courses. A single class or group does not: a
+ * copy of one roster is rarely what was meant, and the plain button is the
+ * way into searching by name. Whichever it is, the button says so, so the
+ * answer is on screen before the click rather than after it.
+ *
+ * This replaced a tick box on every class, which built a group from rosters
+ * nobody had looked at. Shift-clicking them into one view shows the people
+ * first, and is the same number of clicks.
  */
 function groupBasis() {
-  var classes = pickedSections();
-  if (classes.length) {
-    return {
-      label: "+ New group from " + classes.length + " class" + (classes.length === 1 ? "" : "es"),
-      title: "Loads each roster and combines them, without duplicates: " +
-             classes.map(function (s) { return s.label; }).join(", "),
-      go: function () { newGroupFromSections(classes); }
-    };
-  }
   var n = S.students.length ? nSelected() : 0;
   if (n) {
     return {
@@ -59,10 +51,18 @@ function groupBasis() {
       go: function () { newGroupFromStudents(selectedStudents()); }
     };
   }
+  if (S.source && S.source.kind === "multi" && S.students.length) {
+    var everyone = S.students.slice(), name = S.source.label;
+    return {
+      label: "+ New group from these " + everyone.length,
+      title: "Everyone in " + name + ", once each.",
+      go: function () { newGroupFromStudents(everyone, name); }
+    };
+  }
   return {
     label: "+ New group",
-    title: "Search by name or paste UINs. Or tick students in a roster, tick " +
-           "classes to combine, or drag students onto this button.",
+    title: "Search by name or paste UINs. Or tick students in a roster, " +
+           "shift-click classes into one view, or drag students onto this button.",
     go: newGroup
   };
 }
@@ -108,6 +108,22 @@ function dropTarget(node, paint, onDrop) {
   });
 }
 
+var VIEW_HINT = "Click to open. Shift-click to view it together with what is open.";
+
+/* Click opens one thing; shift-click (or Cmd/Ctrl-click, as in a file list)
+ * adds it to the view or takes it out. The mousedown is stopped only for the
+ * modified click, where the browser would otherwise select the text between
+ * the two rows. */
+function viewClick(node, part, open) {
+  node.addEventListener("mousedown", function (ev) {
+    if (ev.shiftKey) ev.preventDefault();
+  });
+  node.onclick = function (ev) {
+    if ((ev.shiftKey || ev.metaKey || ev.ctrlKey) && S.source) toggleInView(part);
+    else open();
+  };
+}
+
 function renderSide() {
   side.innerHTML = "";
   var classHead = el("div", { style: { display: "flex", alignItems: "center",
@@ -137,30 +153,14 @@ function renderSide() {
       style: { fontSize: "12px", color: "#9aa1ab", padding: "4px 0" } }));
 
   S.sections.forEach(function (sec) {
-    var on = S.source && S.source.kind === "section" && S.source.crn === sec.crn;
-    var b = el("div", { style: {
+    var part = sectionPart(sec);
+    var on = inView(part);
+    var b = el("div", { title: VIEW_HINT, style: {
       display: "flex", gap: "6px", alignItems: "flex-start",
       padding: "6px 8px", borderRadius: "6px", cursor: "pointer", marginBottom: "3px",
       background: on ? "#e7f0fd" : "transparent",
       borderLeft: on ? "3px solid #2a78d6" : "3px solid transparent"
     } });
-
-    /* Ticking classes is how a group gets built out of more than one roster.
-     * A checkbox rather than a modifier-click: nobody discovers a
-     * modifier-click, and the box also says that ticking is not opening. */
-    var tick = el("input", { type: "checkbox",
-      title: "Combine this class with others into a group",
-      style: { margin: "3px 0 0", flex: "0 0 auto", accentColor: "#2a78d6", cursor: "pointer" } });
-    tick.checked = !!S.selSections[sectionKey(sec)];
-    // The row opens the section; the box must not, or ticking four classes
-    // would load four rosters nobody asked to see.
-    tick.onmousedown = function (ev) { ev.stopPropagation(); };
-    tick.onclick = function (ev) {
-      ev.stopPropagation();
-      S.selSections[sectionKey(sec)] = tick.checked;
-      renderSide();
-    };
-    b.appendChild(tick);
 
     var body = el("div", { style: { flex: "1 1 auto", minWidth: "0" } });
     var head = el("div", { style: { display: "flex", alignItems: "baseline", gap: "5px" } });
@@ -186,15 +186,16 @@ function renderSide() {
     // An empty section is still worth listing — you may be checking whether
     // anyone has registered — but it should not look like a normal one.
     if (sec.enrolled === "0") b.style.opacity = ".62";
-    b.onclick = function () { openSection(sec); };
+    viewClick(b, part, function () { openSection(sec); });
     side.appendChild(b);
   });
 
   side.appendChild(el("div", { text: "Groups",
     style: { fontSize: "11px", color: "#6b7280", fontWeight: "600", margin: "14px 0 6px" } }));
   S.groups.forEach(function (grp, i) {
-    var on = S.source && S.source.kind === "group" && S.source.name === grp.name;
-    var wrap = el("div", { style: {
+    var part = groupPart(grp);
+    var on = inView(part);
+    var wrap = el("div", { title: VIEW_HINT, style: {
       display: "flex", alignItems: "center", gap: "4px", padding: "6px 8px", borderRadius: "6px",
       marginBottom: "3px", cursor: "pointer",
       background: on ? "#e7f0fd" : "transparent",
@@ -203,7 +204,7 @@ function renderSide() {
     lab.appendChild(el("div", { text: grp.name, style: { fontWeight: "600", fontSize: "12.5px" } }));
     lab.appendChild(el("div", { text: (grp.students || []).length + " students",
       style: { fontSize: "11px", color: "#6b7280" } }));
-    lab.onclick = function () { openGroup(grp); };
+    viewClick(lab, part, function () { openGroup(grp); });
 
     dropTarget(wrap, function (over) {
       wrap.style.background = over ? "#d7e8ff" : (on ? "#e7f0fd" : "transparent");
@@ -228,10 +229,10 @@ function renderSide() {
       if (!confirm('Delete the group "' + grp.name + '"? This cannot be undone.')) return;
       S.groups.splice(i, 1);
       saveGroups(S.groups);
-      if (S.source && S.source.kind === "group" && S.source.name === grp.name) {
-        S.source = null; S.students = []; S.sel = {}; S.focus = null;
-        setRightOpen(false);
-        renderMain();
+      // Out of the view as well, which reloads what is left of it.
+      if (inView(part)) {
+        openView(viewParts().filter(function (p) { return !samePart(p, part); }));
+        return;
       }
       renderSide();
     });
@@ -483,59 +484,16 @@ function newGroup() {
  * It opens the editor rather than creating the group outright. A group needs a
  * name, and "Group 3" is a name nobody meant; the membership is also worth one
  * look before it is saved, which is what the editor is for. */
-function newGroupFromStudents(list) {
+function newGroupFromStudents(list, name) {
   var members = (list || []).map(function (s) {
     return { uin: String(s.uin || ""), name: s.name || "" };
   }).filter(function (m) { return m.uin; });
   showGroupModal({
     title: "New group from " + members.length + " student" + (members.length === 1 ? "" : "s"),
     submitLabel: "Create group",
+    name: name,
     students: members,
     onSave: createGroup
-  });
-}
-
-/* A group from whole rosters.
- *
- * Combining classes is how a cohort gets described: the students who took any
- * of these three courses. Duplicates are the point rather than an edge case —
- * anyone in two of them must appear once — so the union is by UIN and the
- * status line says how many were in more than one, because that number is
- * usually the interesting one.
- */
-function newGroupFromSections(secs) {
-  taskBegin("Loading " + secs.length + " roster" + (secs.length === 1 ? "" : "s") + "…");
-  pool(secs, 3, function (sec) {
-    return fetchRoster(sec.term || S.term, sec.crn).catch(function () { return []; });
-  }, function (d, t) { prog("Rosters… " + d + "/" + t, d, t); }).then(function (lists) {
-    var seen = {}, members = [], rows = 0;
-    (lists || []).forEach(function (l) {
-      (l || []).forEach(function (s) {
-        var k = String(s.uin || "").replace(/^0+/, "");
-        if (!k) return;
-        rows++;
-        if (seen[k]) return;
-        seen[k] = 1;
-        members.push({ uin: String(s.uin), name: s.name || "" });
-      });
-    });
-    var both = rows - members.length;
-    idle(members.length + " from " + secs.length + " class" + (secs.length === 1 ? "" : "es") +
-         (both ? " · " + both + " in more than one" : ""));
-
-    var name = secs.map(function (s) { return s.label || s.crn; }).join(" + ");
-    if (name.length > 42) name = secs.length + " classes";
-    showGroupModal({
-      title: "New group from " + secs.length + " class" + (secs.length === 1 ? "" : "es"),
-      submitLabel: "Create group",
-      name: name,
-      students: members,
-      onSave: function (nm, students) {
-        // The ticks were the question; the group is the answer to it.
-        S.selSections = {};
-        createGroup(nm, students);
-      }
-    });
   });
 }
 
@@ -548,13 +506,15 @@ function editGroup(i) {
     students: grp.students,
     focusMembers: true,
     onSave: function (name, students) {
-      var wasOpen = S.source && S.source.kind === "group" && S.source.name === grp.name;
+      var old = groupPart(grp), wasOpen = inView(old);
       S.groups[i] = { name: name, students: students };
       saveGroups(S.groups);
       renderSide();
-      // Reload if the group being edited is the one on screen, so the roster
-      // matches the list that was just saved.
-      if (wasOpen) openGroup(S.groups[i]);
+      // Reload if the group being edited is on screen, alone or with others,
+      // so the roster matches the list that was just saved.
+      if (wasOpen) openView(viewParts().map(function (p) {
+        return samePart(p, old) ? groupPart(S.groups[i]) : p;
+      }));
     }
   });
 }

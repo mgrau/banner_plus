@@ -27,6 +27,8 @@ three you teach in.
 **Rosters as a grid of faces.** Click one for detail; tick the corner to select.
 Or switch to a table — sortable, with resizable columns — when you are reading
 rather than recognising.
+Shift-click more classes or groups in the sidebar to see them as one roster,
+each student once, with the table saying which of them each came from.
 
 **A student pane**: photograph, major, college, standing, admit term, the
 major they held in every term on record — so a change of major shows — this
@@ -42,8 +44,8 @@ names who is free and who is not.
 
 **Groups.** Artificial classes built from students who share no section — a
 research group, a set of advisees, everyone who took any of three courses. Tick
-students in a roster and make a group of them, tick two classes and combine
-their rosters, drag students onto a group in the sidebar, or search by name and
+students in a roster and make a group of them, shift-click classes into one
+view and make a group of everyone in it, drag students onto a group in the sidebar, or search by name and
 paste UINs. Each way opens the same membership list before saving, because
 building a group is not the same as being sure of it. They behave like a roster
 everywhere else.

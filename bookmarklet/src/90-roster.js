@@ -18,8 +18,13 @@
  * drag that starts on the name simply does nothing, which reads as the feature
  * not existing.
  *
- * In the table it is still the thumbnail, because there a row already owns a
- * drag gesture for range-selection and one element cannot mean two things.
+ * In the table a selected row is the handle, and so is every thumbnail. A row
+ * already owns a drag gesture for range-selection, and one element cannot
+ * mean two things at once, so the row's state decides: drag from a selected
+ * row and the selection goes to a group, drag from an unselected one and you
+ * sweep a run of rows, the way Gmail and Finder split it. The thumbnail
+ * stays a handle on every row so one unselected student can still go
+ * without being selected first.
  *
  * Dragging a selected student carries the whole selection; dragging an
  * unselected one carries just that student, the way a file manager behaves. */
@@ -32,8 +37,6 @@ function dragPayload(s) {
 
 function makeDragHandle(node, s) {
   node.draggable = true;
-  // Stops the row's own range-select gesture from starting on the handle.
-  node.addEventListener("mousedown", function (ev) { ev.stopPropagation(); }, true);
   node.addEventListener("dragstart", function (ev) {
     var carry = dragPayload(s);
     ev.dataTransfer.effectAllowed = "copy";
@@ -67,7 +70,8 @@ function selectedStudents() {
 function renderMain() {
   main.innerHTML = "";
   if (!S.source) {
-    main.appendChild(el("div", { text: "Pick a class or a group on the left.",
+    main.appendChild(el("div", { text: "Pick a class or a group on the left. " +
+        "Shift-click more to see them together.",
       style: { color: "#6b7280", padding: "20px 4px" } }));
     return;
   }
@@ -129,10 +133,13 @@ function renderMain() {
 
   if (!S.students.length) {
     var hint = el("div", { style: { color: "#6b7280", padding: "24px 4px", maxWidth: "34rem" } });
-    hint.appendChild(el("div", { text: "This group is empty.",
+    var kind = S.source.kind;
+    hint.appendChild(el("div", { text: kind === "group" ? "This group is empty."
+        : kind === "multi" ? "Nobody is in any of these." : "Nobody is enrolled.",
       style: { fontWeight: "600", marginBottom: "4px" } }));
     hint.appendChild(el("div", {
-      text: S.source.kind === "group"
+      text: kind === "multi" ? "Shift-click one in the sidebar to take it out of the view."
+        : kind === "group"
         ? "Open a class, select students, and drag one of their photos onto " +
           S.source.label + " in the sidebar. Or use the pencil to add them by name."
         : "Nobody is enrolled in this section.",
@@ -223,7 +230,7 @@ function saveColW() {
   try { localStorage.setItem(COLW_KEY, JSON.stringify(colW)); } catch (e) {}
 }
 
-var COLW_DEFAULT = { name: 190, uin: 92, majors: 210, standing: 95, admit: 100, email: 190 };
+var COLW_DEFAULT = { name: 190, uin: 92, majors: 210, standing: 95, admit: 100, email: 190, from: 200 };
 var SEL_W = 30, PIC_W = 38;        // the two fixed leading columns
 
 function widthOf(key) { return colW[key] || COLW_DEFAULT[key] || 120; }
@@ -285,6 +292,10 @@ function studentTable() {
     { key: "admit", label: "Admitted", get: function (s) { return s.admit || ""; }, cmp: byAdmit },
     { key: "email", label: "Email", get: function (s) { return s.email || ""; } }
   ];
+  // In a view of several, which of them each student came from. The overlap
+  // is often the reason for looking at several at once.
+  if (S.source.kind === "multi")
+    COLS.push({ key: "from", label: "In", get: function (s) { return (s.from || []).join(", "); } });
   var col = COLS.filter(function (c) { return c.key === tableSort.col; })[0] || COLS[0];
   // Every column is text. numeric:true keeps UINs and "2Y"-style values in
   // human order rather than lexical. Name brings its own comparison, because
@@ -359,6 +370,8 @@ function studentTable() {
     var on = !!S.sel[s.key];
     tr.style.background = S.focus === s ? "#e7f0fd" : (on ? "#e8f1ff" : "transparent");
     if (tr.__cb) tr.__cb.checked = on;
+    // Only a selected row is a handle; see dragPayload.
+    tr.draggable = on;
   }
 
   function applyDrag(toIdx) {
@@ -412,8 +425,13 @@ function studentTable() {
     trOf.push({ s: s, tr: tr });
     s._node = tr;
 
+    makeDragHandle(tr, s);
+    tr.draggable = on;
     tr.onmousedown = function (ev) {
       if (ev.button !== 0) return;
+      // A selected row is carried to a group by the browser's own drag, and
+      // sweeping would fight it.
+      if (S.sel[s.key]) return;
       drag = { from: idx, want: !S.sel[s.key], moved: false, x: ev.clientX, y: ev.clientY };
       document.addEventListener("mousemove", onMove, true);
       document.addEventListener("mouseup", onUp, true);
@@ -442,6 +460,8 @@ function studentTable() {
       objectFit: "cover", borderRadius: "4px", display: "block" } });
     s._img = im;
     makeDragHandle(im, s);
+    // Keeps the row's range-select from starting on the thumbnail.
+    im.addEventListener("mousedown", function (ev) { ev.stopPropagation(); });
     im.title = "Drag to a group in the sidebar";
     tdPic.appendChild(im);
     tr.appendChild(tdPic);

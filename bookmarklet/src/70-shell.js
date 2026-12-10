@@ -12,12 +12,10 @@
 var S = {
   term: null, termLabel: "", allTerms: false,
   sections: [], groups: loadGroups(),
-  source: null,            // {kind:'section'|'group', crn|name, label}
+  // {kind:'section'|'group', crn|name, label}, or {kind:'multi', parts:[…]}
+  // when several were shift-clicked into one view.
+  source: null,
   students: [], sel: {}, focus: null,
-  // Classes ticked in the sidebar, keyed term:crn — the basis for a group
-  // built out of several rosters at once. Not the open section: you tick the
-  // ones you are combining and then open whichever you like.
-  selSections: {},
   sat: false,              // include Saturday in the free-time grid
   // Under "All terms" the sidebar mixes terms, so every data call follows the
   // section that was opened rather than whatever the dropdown reads.
@@ -63,11 +61,19 @@ var bar = el("div", { style: {
   background: "#1f2430", color: "#eceff4", flex: "0 0 auto", flexWrap: "wrap"
 } });
 var brand = el("div", { text: "Banner console", style: { fontWeight: "700" } });
-// Inside the title rather than beside it, so the toolbar keeps its shape.
-if (TESTING) brand.appendChild(el("span", { text: "TESTING", title:
-  "The testing version: changes not yet released. Settings switches back.", style: {
-  marginLeft: "8px", padding: "1px 6px", borderRadius: "4px", fontSize: "10.5px",
-  letterSpacing: ".04em", background: "#f5be4f", color: "#3a2a00" } }));
+/* The testing build changes the whole toolbar, not only a tag beside the
+ * title. Somebody who ticked the switch weeks ago, or who has both bookmarks,
+ * has to see which version they are reporting on without hunting for a small
+ * tag. Coral, which nothing else in the toolbar uses. The tag sits inside the title
+ * rather than beside it, so the toolbar keeps its shape. */
+if (TESTING) {
+  bar.style.background = "#45231f";
+  bar.style.borderBottom = "3px solid #ff7f6b";
+  brand.appendChild(el("span", { text: "TESTING VERSION", title:
+    "The testing version: changes not yet released. Settings switches back.", style: {
+    marginLeft: "8px", padding: "2px 8px", borderRadius: "4px", fontSize: "11.5px",
+    fontWeight: "800", letterSpacing: ".06em", background: "#ff7f6b", color: "#3d0f08" } }));
+}
 bar.appendChild(brand);
 
 var termSel = el("select", { style: {
@@ -225,6 +231,10 @@ homeLink.appendChild(el("span", { text: "✦", style: {
   color: "#2a78d6", fontSize: "15px", lineHeight: "1" } }));
 homeLink.appendChild(el("span", { text: "What it does, and how to install it" }));
 drawer.appendChild(homeLink);
+
+// Quiet, at the foot: read when reporting a bug, not otherwise.
+drawer.appendChild(el("div", { text: "Banner Plus " + VERSION + (TESTING ? " (testing)" : ""),
+  style: { marginTop: "10px", fontSize: "11.5px", color: "#9aa1ab" } }));
 
 document.addEventListener("mousedown", function (ev) {
   if (!drawerIsOpen()) return;

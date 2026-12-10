@@ -60,6 +60,7 @@ import json
 import re
 import sys
 import threading
+import time
 from urllib.parse import parse_qs, urlparse
 
 # Newest first, as Banner lists them, and months ahead: Spring and Summer 2027
@@ -451,6 +452,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if u.path == "/refuse-history":
             self.server.history_down = True
             return self.send_json(True)
+        # The next history request is answered with another student's record,
+        # studentProfile and all, the way a crossed Banner session would.
+        if u.path == "/cross-history":
+            self.server.history_crossed = int(q.get("n", "1"))
+            return self.send_json(True)
+        # This UIN's history takes a while, so a check can click past it.
+        if u.path == "/slow-history":
+            self.server.history_slow = q.get("uin")
+            return self.send_json(True)
         # The check under test, loaded after the console so it runs second.
         if u.path == "/check.js":
             self.send_blob(self.server.check_js.encode(), "application/javascript")
@@ -659,7 +669,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 p = base64.b64decode(body.get("xyz", "")).decode()
             except Exception:
                 p = ""
-            return self.send_json({"registrationGrid": {"result": HISTORY.get(p, [])}})
+            if self.server.history_crossed and p in STUDENTS:
+                self.server.history_crossed -= 1
+                p = next(o for o in STUDENTS if o != p)
+            if p in STUDENTS and STUDENTS[p]["uin"] == self.server.history_slow:
+                time.sleep(1.5)
+            s = STUDENTS.get(p, {})
+            return self.send_json({
+                "registrationGrid": {"result": HISTORY.get(p, [])},
+                "studentProfile": {"name": s.get("name"), "bannerId": s.get("uin")}})
 
         return self.not_found()
 
@@ -687,6 +705,8 @@ def serve(port: int, console_js: str, hub_html: str, verbose: bool = False):
     srv.student_warm = None    # the studentId whose profile was served last
     srv.hits = set()           # endpoint families asked for; see /hits
     srv.history_down = False   # see /refuse-history
+    srv.history_crossed = 0    # see /cross-history
+    srv.history_slow = None    # see /slow-history
     srv.navs = []              # pages loaded into a tab, in order; see /navs
     srv.verbose = verbose
     return srv

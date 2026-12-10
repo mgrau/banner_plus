@@ -139,7 +139,28 @@ def bundle() -> str:
             out.append(("  " + line) if line.strip() else "")
         out.append("")
     out.append("})();")
-    return "\n".join(out) + "\n"
+    return "\n".join(out).replace("__VERSION__", version()) + "\n"
+
+
+def version() -> str:
+    """Which release this is, from the newest v* tag behind HEAD.
+
+    A release is a tag on main, so there is no file to edit and forget. At the
+    tag itself this is the bare number, "1.2.0". Anything else — the testing
+    branch, main between releases, a dev build — carries its commit as semver
+    build metadata, "1.2.0+abc1234", because calling it 1.2.0 would claim it is
+    something it is not. Before the first tag, and outside a git checkout, the
+    number is 0.0.0.
+    """
+    def git(*args):
+        return subprocess.run(["git", "-C", str(ROOT)] + list(args),
+                              capture_output=True, text=True).stdout.strip()
+    sha = git("rev-parse", "--short=7", "HEAD")
+    tag = git("describe", "--tags", "--match", "v[0-9]*", "--abbrev=0")
+    num = tag[1:] if tag else "0.0.0"
+    if tag and git("rev-parse", tag + "^{commit}") == git("rev-parse", "HEAD"):
+        return num
+    return num + ("+" + sha if sha else "")
 
 
 # Published beside console.js, which frames it out of sight in each Banner tab

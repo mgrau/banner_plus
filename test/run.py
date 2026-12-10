@@ -80,6 +80,12 @@ function click(n) {
   if (!n) throw new Error("nothing to click");
   n.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 }
+function shiftClick(n) {
+  if (!n) throw new Error("nothing to shift-click");
+  n.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+}
+// A sidebar row is in the view when it carries the blue bar.
+const highlighted = (r) => /42, 120, 214|2a78d6/.test(r.style.borderLeft);
 
 /* Sidebar rows. There is no id or class to hang off — the console styles
  * inline — so they are told apart by what they say: a section row carries a
@@ -121,10 +127,14 @@ CHECKS = [
       const row = await waitFor("the testing switch", () =>
         containing("label", "Use the testing version", drawer())[0]);
       if (/TESTING/.test(text(app().children[0]))) return "the regular build says TESTING";
+      const bg = () => getComputedStyle(app().children[0]).backgroundColor;
+      const regularBg = bg();
       const first = app();
       row.querySelector("input").click();
       await waitFor("the testing build", () => app() !== first &&
         /TESTING/.test(text(app().children[0])));
+      // The whole toolbar, not only a tag, says which version this is.
+      if (bg() === regularBg) return "the testing toolbar looks like the regular one";
       if (localStorage.getItem("banner_plus_channel") !== "testing")
         return "the choice was not remembered";
       const hits = await (await fetch("/hits")).json();
@@ -138,6 +148,15 @@ CHECKS = [
       await waitFor("the regular build", () => app() !== second &&
         document.getElementById("bc-app") && !/TESTING/.test(text(app().children[0])));
       if (localStorage.getItem("banner_plus_channel") !== null) return "the choice outlived unticking";
+      return true;
+    """),
+
+    ("Settings names the version, filled in by the build", r"""
+      await booted();
+      const line = await waitFor("the version line", () =>
+        $$("div", drawer()).filter((n) => /^Banner Plus /.test(text(n)))[0]);
+      if (!/^Banner Plus \d+\.\d+\.\d+(\+[0-9a-f]{7})?$/.test(text(line)))
+        return "the version line reads: " + text(line);
       return true;
     """),
 
@@ -360,6 +379,51 @@ CHECKS = [
         return "no error shown: " + t.slice(0, 300);
       if (/Not registered this term|Major by term|Transcript/.test(t))
         return "an empty record is drawn as if it were the record: " + t.slice(0, 300);
+      return true;
+    """),
+
+    ("a slow record does not land in the pane of the student clicked after it", r"""
+      await openFall101();
+      await fetch("/slow-history?uin=01234567");
+      const card = (re) => $$("img", main()).filter((i) => re.test(text(i.parentNode)))[0].parentNode;
+      click(card(/Jane A Doe/));
+      click(card(/John Smith/));
+      await waitFor("John's schedule", () => containing("tr", "PHYS 420", rightPane()).length);
+      // Jane's answer arrives after John's has been drawn. Wait for her
+      // fetch to finish all the way, then let its callbacks run.
+      const jane = S.students.filter((s) => s.uin === "01234567")[0];
+      await waitFor("Jane's record", () => jane.history &&
+        jane.history.some((c) => c.meetings && c.meetings.length), 6000);
+      await new Promise((r) => setTimeout(r));
+      if (!byText("div", "John Smith", rightPane())) return "the pane is no longer John's";
+      if (containing("tr", "PHYS 101", rightPane()).length)
+        return "Jane's PHYS 101 is drawn under John's name";
+      return true;
+    """),
+
+    ("a record Banner answered for somebody else is asked again, not shown", r"""
+      await openFall101();
+      await fetch("/cross-history");
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("the pane to finish", () => !/Loading record/.test(text(rightPane())));
+      if (containing("tr", "PHYS 101", rightPane()).length)
+        return "Jane's PHYS 101 is drawn as John's";
+      if (!containing("tr", "PHYS 420", rightPane()).length)
+        return "John's own schedule is missing: " + text(rightPane()).slice(0, 300);
+      return true;
+    """),
+
+    ("a record that is still somebody else's on a second ask says so", r"""
+      await openFall101();
+      await fetch("/cross-history?n=2");
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("the pane to finish", () => !/Loading record/.test(text(rightPane())));
+      const t = text(rightPane());
+      if (!/different student's record/.test(t)) return "no error shown: " + t.slice(0, 300);
+      if (/PHYS 101|Transcript/.test(t)) return "a record was drawn anyway: " + t.slice(0, 300);
+      // Nothing wrong was cached: asking again, with Banner behaving, works.
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("John's schedule", () => containing("tr", "PHYS 420", rightPane()).length);
       return true;
     """),
 
@@ -688,6 +752,9 @@ CHECKS = [
       await waitFor("roster", () => $$("img", main()).length >= 1, 9000);
       if (!/Linh Nguyen/.test(text(main()))) return "group roster: " + text(main()).slice(0, 200);
       // A pasted student has no CRN, so this exercises the CRN-free endpoints.
+      // The major arrives after the photos, so it is waited for, not read.
+      await waitFor("the major for a group member", () => /Chemistry/.test(text(main())), 9000)
+        .catch(() => null);
       if (!/Chemistry/.test(text(main()))) return "major not filled in for a group member";
       return true;
     """),
@@ -709,16 +776,6 @@ CHECKS = [
       await sleep(60);
       if (!/2 selected/.test(text(btn()))) return "after ticking two it says: " + text(btn());
 
-      // A ticked class wins over a roster selection, and the label says which.
-      const box = () => sectionRows()[1].querySelector('input[type="checkbox"]');
-      click(box());
-      await sleep(60);
-      if (text(btn()) !== "+ New group from 1 class")
-        return "with a class ticked as well it says: " + text(btn());
-      click(box());
-      await sleep(60);
-      if (!/2 selected/.test(text(btn()))) return "after unticking the class: " + text(btn());
-
       click(btn());
       await waitFor("the editor", () => byText("div", "New group from 2 students"));
       const card = byText("div", "New group from 2 students").parentNode;
@@ -734,38 +791,96 @@ CHECKS = [
       return true;
     """),
 
-    ("a group from two classes at once, without duplicates", r"""
+    ("shift-click shows two classes as one roster, without duplicates", r"""
       await booted();
       await waitFor("both classes", () => sectionRows().length >= 2);
-      const boxes = sectionRows().map((r) => r.querySelector('input[type="checkbox"]'));
-      if (boxes.some((b) => !b)) return "a class row has no tick box";
-      // A dispatched click toggles the box itself, so it is only clicked —
-      // setting .checked first would land on the opposite of what was meant.
-      // Ticking must also not open the class.
-      click(boxes[0]);
-      await sleep(60);
-      if ($$("img", main()).length) return "ticking a class opened it";
-      click(sectionRows().map((r) => r.querySelector('input[type="checkbox"]'))[1]);
-      await waitFor("the combine button", () => byText("button", "+ New group from 2 classes", side()));
-
-      click(byText("button", "+ New group from 2 classes", side()));
-      await waitFor("the editor", () => byText("div", "New group from 2 classes"), 9000);
-      const card = byText("div", "New group from 2 classes").parentNode;
+      // The class rows no longer carry tick boxes; the view is the selection.
+      if (sectionRows().some((r) => r.querySelector('input[type="checkbox"]')))
+        return "a class row still has a tick box";
+      click(sectionRows()[0]);
+      await waitFor("PHYS 101", () => $$("img", main()).length === 3);
+      shiftClick(sectionRows()[1]);
       // 3 in PHYS 101 and 2 in PHYS 226, one of them in both.
-      if (!/Members \(4\)/.test(text(card))) return "members: " + text(card).slice(0, 240);
-      if (!/1 in more than one/.test(status())) return "status says: " + status();
-      const names = text(card);
+      await waitFor("both rosters", () => $$("img", main()).length === 4, 9000);
+      if (!byText("div", "PHYS 101-1 + PHYS 226-1", main()))
+        return "heading: " + text(main()).slice(0, 120);
       for (const who of ["Jane A Doe", "John Smith", "Mary-Jo O'Brien", "Linh Nguyen"])
-        if (names.indexOf(who) < 0) return "missing " + who;
+        if (text(main()).indexOf(who) < 0) return "missing " + who;
+      if (!sectionRows().slice(0, 2).every(highlighted)) return "both rows should be highlighted";
+      await waitFor("the overlap in the status", () => /1 in more than one/.test(status()), 9000);
+
+      // The table says which class each student came from.
+      click(byText("button", "Table", main()));
+      await waitFor("the table", () => $$("tr", main()).length >= 5);
+      if (!containing("th", "In", main()).filter((th) => /^In/.test(text(th))).length)
+        return "no In column";
+      const john = $$("tr", main()).filter((r) => /John Smith/.test(text(r)))[0];
+      if (!/PHYS 101-1, PHYS 226-1/.test(text(john))) return "John's row: " + text(john);
+      click(byText("button", "Photos", main()));
+
+      // Shift-click again takes it out.
+      shiftClick(sectionRows()[1]);
+      await waitFor("PHYS 101 alone", () => $$("img", main()).length === 3 &&
+        byText("div", "PHYS 101-1", main()), 9000);
+      if (highlighted(sectionRows()[1])) return "PHYS 226 still highlighted";
+      // And the last one stays: there is nothing to show without it.
+      shiftClick(sectionRows()[0]);
+      await sleep(150);
+      if ($$("img", main()).length !== 3) return "shift-clicking the only class emptied the view";
+      return true;
+    """),
+
+    ("a group from everyone in a view of several", r"""
+      await booted();
+      await waitFor("both classes", () => sectionRows().length >= 2);
+      const btn = () => containing("button", "New group", side())[0];
+      click(sectionRows()[0]);
+      await waitFor("PHYS 101", () => $$("img", main()).length === 3);
+      // One class alone does not offer itself as a group.
+      if (text(btn()) !== "+ New group") return "with one class open it says: " + text(btn());
+      shiftClick(sectionRows()[1]);
+      await waitFor("both rosters", () => $$("img", main()).length === 4, 9000);
+      await waitFor("the button", () => text(btn()) === "+ New group from these 4");
+
+      click(btn());
+      await waitFor("the editor", () => byText("div", "New group from 4 students"));
+      const card = byText("div", "New group from 4 students").parentNode;
+      if (!/Members \(4\)/.test(text(card))) return "members: " + text(card).slice(0, 240);
       // Named after what it was built from, and editable before saving.
       if ($$("input", card)[0].value !== "PHYS 101-1 + PHYS 226-1")
         return "suggested name: " + $$("input", card)[0].value;
       click(byText("button", "Create group", card));
       await waitFor("the group", () => groupRows().length >= 1);
       if (!/4 students/.test(text(groupRows()[0]))) return "count: " + text(groupRows()[0]);
-      // The ticks were the question; they go once it is answered.
-      if (sectionRows().some((r) => r.querySelector('input[type="checkbox"]').checked))
-        return "the class ticks are still set";
+      return true;
+    """),
+
+    ("a class and a group in one view", r"""
+      await makeGroup("Outsiders");
+      // Linh is in none of PHYS 101's roster; she joins the view through the group.
+      click(groupRows()[0].querySelector('button[title="Edit group"]'));
+      await waitFor("the editor", () => byText("div", "Edit group"));
+      const card = byText("div", "Edit group").parentNode;
+      $$("input", card)[2].value = "01234570";
+      click(byText("button", "Add", card));
+      click(byText("button", "Save", card));
+      await waitFor("the group with Linh", () => $$("img", main()).length === 1 &&
+        /Linh Nguyen/.test(text(main())), 9000);
+
+      click(sectionRows().filter((r) => /PHYS 101/.test(text(r)))[0]);
+      await waitFor("PHYS 101", () => $$("img", main()).length === 3);
+      shiftClick(groupRows()[0].children[0]);
+      await waitFor("four", () => $$("img", main()).length === 4, 9000);
+      if (!/Linh Nguyen/.test(text(main()))) return "Linh is not in the view";
+      if (!highlighted(groupRows()[0])) return "the group is not highlighted";
+
+      // Deleting a group in the view takes it out of the view.
+      const realConfirm = window.confirm;
+      window.confirm = () => true;
+      try { click(groupRows()[0].querySelector('button[title="Delete group"]')); }
+      finally { window.confirm = realConfirm; }
+      await waitFor("PHYS 101 alone", () => $$("img", main()).length === 3 &&
+        !groupRows().length, 9000);
       return true;
     """),
 
@@ -791,6 +906,9 @@ CHECKS = [
     ("dragging a student onto a group adds them", r"""
       await makeGroup("Drop target");
       await openFall101();
+      // The photo pass ends by writing the status line, which would replace
+      // the "added to" message if it landed after the drop.
+      await waitFor("the photos to finish", () => /^\d+ students/.test(status()), 9000);
       const img = $$("img", main())[0];
       const dt = new DataTransfer();
       img.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
@@ -798,9 +916,35 @@ CHECKS = [
       grp.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
       grp.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: dt }));
       img.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
-      await sleep(80);
+      await waitFor("the drop to be reported", () => /added to Drop target/.test(status()))
+        .catch(() => null);
       if (!/added to Drop target/.test(status())) return "status says: " + status();
       if (!/1 students/.test(text(groupRows()[0]))) return "group shows " + text(groupRows()[0]);
+      return true;
+    """),
+
+    ("table view: dragging a selected row carries the selection to a group", r"""
+      await makeGroup("Row target");
+      await openFall101();
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      const rows = () => $$("tr", main()).slice(1);
+      // Nothing selected: every row sweeps, so none of them is a handle.
+      if (rows().some((r) => r.draggable)) return "an unselected row is draggable";
+      for (const r of rows().slice(0, 2)) click(r.querySelector('input[type="checkbox"]'));
+      if (!rows()[0].draggable || !rows()[1].draggable) return "a selected row is not draggable";
+      if (rows()[2].draggable) return "the unselected row became draggable";
+      // From the name, not the thumbnail: anywhere on the row is the handle.
+      const from = rows()[1].children[2];
+      const dt = new DataTransfer();
+      from.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+      const grp = groupRows()[0];
+      grp.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      grp.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: dt }));
+      from.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+      await waitFor("the group to fill", () => /2 students/.test(text(groupRows()[0])));
+      if (!/added to Row target/.test(status())) return "status says: " + status();
+      click(byText("button", "Photos", main()));
       return true;
     """),
 
@@ -916,7 +1060,8 @@ INTERNAL = {"a term is current until a few days after its exams",
             "printed photo roster fits and carries a legend",
             "printed free-time sheet names who was left out",
             "the slider sets how many faces reach a printed row",
-            "the planner link carries the whole record in its fragment"}
+            "the planner link carries the whole record in its fragment",
+            "a slow record does not land in the pane of the student clicked after it"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -1009,6 +1154,8 @@ def run_one(srv, url: str, timeout: int = 45) -> tuple[bool, str]:
     srv.warm = False           # every check gets a cold Banner session
     srv.student_warm = None
     srv.history_down = False
+    srv.history_crossed = 0
+    srv.history_slow = None
     srv.hits.clear()
     srv.navs.clear()
     profile = Path(tempfile.mkdtemp(prefix="bp-chrome-"))
