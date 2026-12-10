@@ -117,7 +117,10 @@ function showPathwayEditor(onSaved) {
           "their courses; \u201c(same term)\u201d allows one taken alongside, and " +
           "\u201cafter nothing\u201d starts a second ladder. \u201c(fall)\u201d, " +
           "\u201c(spring)\u201d or \u201c(fall, spring)\u201d after a course says when it " +
-          "is taught; unmarked, every term. \u201cgrade\u201d sets the " +
+          "is taught; unmarked, every term. \u201c(any time)\u201d is a required " +
+          "course that is never late, so never makes a student behind. " +
+          "\u201cmajor Physics\u201d limits the pathway to those majors " +
+          "(\u201c|\u201d for more than one). \u201cgrade\u201d sets the " +
           "lowest passing grade (C if left out)." }));
 
   var area = el("textarea", { spellcheck: "false", style: {
@@ -141,9 +144,9 @@ function showPathwayEditor(onSaved) {
   function typedAtCaret() {
     var before = area.value.slice(0, area.selectionStart).split("\n").pop();
     // A grade is not a course, and Enter there means a new line.
-    if (/^\s*grade\b/i.test(before)) return null;
+    if (/^\s*(grade|majors?)\b/i.test(before)) return null;
     var m = /([A-Za-z]{2,}(?: ?\d{1,4}[A-Za-z]{0,2})?)$/.exec(before);
-    if (!m || /^(after|pathway|grade|same|term)$/i.test(m[1])) return null;
+    if (!m || /^(after|pathway|grade|same|term|any|time|anytime|major|majors)$/i.test(m[1])) return null;
     return { text: m[1], from: area.selectionStart - m[1].length };
   }
   function drawSug() {
@@ -191,7 +194,21 @@ function showPathwayEditor(onSaved) {
     read.innerHTML = "";
     if (r.pathway) read.appendChild(el("div", { style: { color: "#41556f" },
       text: "\u2713 " + r.pathway.steps.length + " step" + (r.pathway.steps.length === 1 ? "" : "s") +
-            ", passing at " + r.pathway.grade + " or better" }));
+            ", passing at " + r.pathway.grade + " or better" +
+            (r.pathway.majors ? ", for " + r.pathway.majors.join(" or ") + " majors" : "") }));
+    /* A misspelt major judges nobody and says nothing, so name any that no
+     * student in view has. Only a hint: the view may be one class. */
+    var seen = {};
+    S.everyone.forEach(function (s) {
+      (s.majors || []).forEach(function (m) { seen[String(m).toLowerCase()] = 1; });
+    });
+    if (r.pathway && r.pathway.majors && S.everyone.length) {
+      var unseen = r.pathway.majors.filter(function (m) { return !seen[m.toLowerCase()]; });
+      if (unseen.length) read.appendChild(el("div", { style: { color: "#9a6b00" },
+        text: "No student shown has the major " + unseen.map(function (m) {
+          return "\u201c" + m + "\u201d"; }).join(" or ") +
+          ". Check the spelling against the Major filter." }));
+    }
     r.errors.forEach(function (e) {
       read.appendChild(el("div", { style: { color: "#b3261e" },
         text: "Line " + e.line + ": " + e.msg }));

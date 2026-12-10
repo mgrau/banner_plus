@@ -189,7 +189,9 @@ function pathwayReportDoc(students, list, termCode, termLabel, title) {
     ".counts{display:flex;flex-wrap:wrap;gap:.18in;font-size:8.3pt;margin:.02in 0 .06in}";
   var body = "";
   list.forEach(function (pw) {
-    var rows = students.map(function (s) {
+    // Students in other majors are not on this pathway, so not in its report.
+    var mine = students.filter(function (s) { return pathwayApplies(pw, s); });
+    var rows = mine.map(function (s) {
       return { s: s, r: s.history ? pathwayStatus(pw, s.history, termCode) : null };
     });
     var n = {};
@@ -200,7 +202,11 @@ function pathwayReportDoc(students, list, termCode, termLabel, title) {
       var tone = PW_TONE[statusTone(v)];
       return '<span><b style="color:' + (tone ? tone.ink : "#41556f") + '">' + n[v] + "</b> " + esc(v) + "</span>";
     }).join("");
-    body += "<h2>" + esc(pw.name) + '</h2><div class="counts">' + counts + "</div>";
+    var others = students.length - mine.length;
+    var scope = pw.majors && pw.majors.length ? '<span style="color:#5b6675">' +
+      esc(pw.majors.join(" or ")) + " majors" +
+      (others ? "; " + others + " in other majors left out" : "") + "</span>" : "";
+    body += "<h2>" + esc(pw.name) + '</h2><div class="counts">' + counts + scope + "</div>";
 
     var groups = {};
     rows.forEach(function (x) {

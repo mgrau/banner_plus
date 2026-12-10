@@ -593,6 +593,75 @@ CHECKS = [
       return true;
     """),
 
+    ("a pathway can be limited to majors, and an any-time course is never late", r"""
+      const pw = parsePathways([
+        "major Physics | Astrophysics",
+        "MATH 211",
+        "PHYS 261 after MATH 211 (same term)",
+        "PHYS 262",
+        "CHEM 121N (any time)",
+        "CS 151 | CS 153 (any time)",
+        "PHYS 323 (fall)"].join("\n")).pathways[0];
+      if (pw.majors.join() !== "Physics,Astrophysics") return "majors: " + JSON.stringify(pw.majors);
+      // Any-time lines follow nothing, and are not the line above for 323.
+      const afters = pw.steps.map((st) => st.after.map((a) => a.step).join("+")).join("|");
+      if (afters !== "|0|1|||2") return "afters: " + afters;
+      if (!pw.steps[3].anytime || pw.steps[2].anytime) return "anytime: " + JSON.stringify(pw.steps);
+      const both = parsePathways("CHEM 121N (fall, any time)").pathways[0].steps[0];
+      if (!both.anytime || both.offered.join() !== "fall") return "(fall, any time): " + JSON.stringify(both);
+      if (!/is not a term/.test(JSON.stringify(parsePathways("CHEM 121N (sometime)").errors)))
+        return "(sometime) was taken for a term";
+
+      const row = (t, course, final) => ({ termCode: t, course, final: final || "", status: "" });
+      const cases = [
+        ["in Physics I, not in chemistry it could take",
+         [row("202610", "MATH 211", "B"), row("202620", "PHYS 261")], "On track", null],
+        ["Physics II done in the fall, judged in the spring",
+         [row("202610", "PHYS 262", "B")], "Waiting", /PHYS 323 next offered in Fall/],
+        // The ladder is done; what is left can be taken any time.
+        ["nothing left but any-time courses, and in none of them",
+         [row("202610", "PHYS 323", "A")], "On track", /^still to take CHEM 121N, CS 151 \/ CS 153$/],
+        ["everything passed",
+         [row("202610", "PHYS 323", "A"), row("202510", "CHEM 121N", "B"), row("202510", "CS 153", "A")],
+         "Complete", null],
+        ["failed chemistry and not back in it",
+         [row("202610", "MATH 211", "B"), row("202610", "CHEM 121N", "D"), row("202620", "PHYS 261")],
+         "On track,Must retake", /retake CHEM 121N/],
+        ["only chemistry on record, and nothing this term",
+         [row("202610", "CHEM 121N", "B")], "Off track", null]];
+      for (const [what, h, want, note] of cases) {
+        const r = pathwayStatus(pw, h, "202620");
+        if (r.statuses.join() !== want) return what + ": " + r.statuses.join() + " · " + r.notes.join("; ");
+        if (note && !note.test(r.notes.join("; "))) return what + ": notes say " + r.notes.join("; ");
+      }
+      // Chemistry at the bottom of the list is not progress along the ladder.
+      const r = pathwayStatus(pw, [row("202610", "MATH 211", "A"), row("202610", "CHEM 121N", "A"),
+                                   row("202620", "PHYS 261")], "202620");
+      if (r.reachedName !== "PHYS 261") return "reached " + r.reachedName;
+      if (/nothing on the pathway/.test(pathwayStatus(pw, [row("202610", "CHEM 121N", "B")], "202620").notes.join()))
+        return "a student with chemistry passed has nothing on the pathway";
+
+      const who = (majors) => ({ majors });
+      const applies = [
+        [["Physics"], true], [["Chemistry", "Astrophysics"], true], [["physics "], true],
+        [["Chemistry"], false], [["—"], true], [[], true]];
+      for (const [m, want] of applies)
+        if (pathwayApplies(pw, who(m)) !== want) return "applies to " + JSON.stringify(m) + ": " + !want;
+      if (!pathwayApplies(parsePathways("MATH 211").pathways[0], who(["Chemistry"])))
+        return "a pathway with no major line left out a chemist";
+
+      // The report leaves other majors out, and says how many.
+      const made = (name, majors, history) => ({ name, uin: "", majors, key: name, history });
+      const html = pathwayReportDoc([
+        made("Ann Physicist", ["Physics"], [row("202610", "PHYS 323", "A")]),
+        made("Bo Chemist", ["Chemistry"], [row("202610", "MATH 211", "B")])],
+        [pw], "202620", "Spring 2027", "Invented");
+      if (!/Ann Physicist/.test(html) || /Bo Chemist/.test(html)) return "report lists the wrong people";
+      if (!/Physics or Astrophysics majors; 1 in other majors left out/.test(html))
+        return "report does not say who was left out";
+      return true;
+    """),
+
     ("a pathway from Settings is a table column and a filter", r"""
       await booted();
       click(containing("button", "⚙")[0]);
@@ -657,6 +726,27 @@ CHECKS = [
       click(menuRows()[0].querySelector("input"));
       await waitFor("two behind", () => $$("tr", main()).length === 3);
       if (/John Smith/.test(text(main().querySelector("table")))) return "John is not behind";
+
+      // Limited to Physics, the column says nothing about John, an
+      // astrophysics major, and a misspelt major is pointed out.
+      click(byText("button", "Clear filters", main()));
+      await waitFor("all three", () => $$("tr", main()).length === 4);
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      click(byText("button", "Edit pathways…", drawer()));
+      const area2 = await waitFor("the editor", () => document.querySelector("#bc-app textarea"));
+      const card2 = area2.closest("[data-bc-modal]").firstChild;
+      const retype = (v) => { area2.value = v; area2.dispatchEvent(new Event("input")); };
+      const ladder = area2.value;
+      retype("major Phyiscs\n" + ladder);
+      await waitFor("the spelling hint", () => /No student shown has the major “Phyiscs”/.test(text(card2)));
+      retype("major Physics\n" + ladder);
+      await waitFor("a clean read", () => /for Physics majors/.test(text(card2)) &&
+        !/No student shown/.test(text(card2)));
+      click(byText("button", "Save pathways", card2));
+      await waitFor("the editor closed", () => !document.querySelector("#bc-app textarea"));
+      await waitFor("John's cell empty", () => cell(/John Smith/) === "" && /Behind/.test(cell(/Jane A Doe/) || ""));
+      if (!/Behind/.test(cell(/Mary-Jo/))) return "Mary-Jo: " + cell(/Mary-Jo/);
       return true;
     """),
 
@@ -1662,7 +1752,8 @@ INTERNAL = {"a term is current until a few days after its exams",
             "the planner link carries the whole record in its fragment",
             "a slow record does not land in the pane of the student clicked after it",
             "a pathway judges a term by what was passed and what is being taken",
-            "the pathway report lists off track first and complete last"}
+            "the pathway report lists off track first and complete last",
+            "a pathway can be limited to majors, and an any-time course is never late"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -1718,7 +1809,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -1811,7 +1902,7 @@ def main() -> int:
             if internal:
                 script = ("const {S, el, hydrate, curTerm, currentTerm, photoRosterDoc, "
                           "freeTimeDoc, plannerLink, parsePathways, pathwayStatus, "
-                          "pathwayReportDoc, loadPathwayEntries, pathwayCompare} = window.__bp;\n") + script
+                          "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

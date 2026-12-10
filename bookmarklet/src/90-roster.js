@@ -708,7 +708,7 @@ function tableColumns() {
   pathways().forEach(function (pw) {
     var memo = {};
     function result(s) {
-      if (!s.history) return null;
+      if (!s.history || !pathwayApplies(pw, s)) return null;
       return memo[s.key] || (memo[s.key] = pathwayStatus(pw, s.history, term));
     }
     COLS.push({ key: "pw:" + pw.name, label: pw.name,
@@ -726,6 +726,7 @@ function tableColumns() {
       },
       get: function (s) {
         var r = result(s);
+        if (!pathwayApplies(pw, s)) return "";
         return r ? pathwaySummary(r) : s.historyError ? NO_RECORD : filterLoading ? "…" : "";
       },
       cmp: function (a, b) {
