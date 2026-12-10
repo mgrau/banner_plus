@@ -367,12 +367,12 @@ CHECKS = [
       if (!/2 of 3 students/.test(text(main()))) return "count: " + text(main()).slice(0, 120);
       if (!/Matriculated: 2024–25/.test(text(chip("Matriculated")))) return "chip: " + text(chip("Matriculated"));
 
-      // Seasons in the order a year runs, and the two filters combine.
+      // Whole admit terms, newest first, and the two filters combine.
       click(chip("Admit term"));
-      await waitFor("the season menu", () => menuRows().length === 3);
-      const seasons = menuRows().map((l) => text(l).replace(/\d+$/, "")).join(",");
-      if (seasons !== "Fall,Spring,Summer") return "seasons: " + seasons;
-      await pick("Fall");
+      await waitFor("the admit-term menu", () => menuRows().length === 3);
+      const terms = menuRows().map((l) => text(l).replace(/\d$/, "")).join(",");
+      if (terms !== "Spring 2025,Fall 2024,Summer 2024") return "admit terms: " + terms;
+      await pick("Fall 2024");
       await waitFor("Jane alone", () => $$("img", main()).length === 1);
       if (!/Jane A Doe/.test(text(main()))) return "the wrong student is left";
       // The button counts what is on, so hiding the bar cannot hide a filter.
@@ -407,9 +407,35 @@ CHECKS = [
       await waitFor("the filter bar", () => chip());
       click(chip());
       // The histories load on asking, not with the roster.
-      await waitFor("the course menu", () => menuRows().length === 3, 9000);
+      await waitFor("the course menu", () => menuRows().length === 5, 9000);
       const opts = menuRows().map(text).join(" | ");
-      if (opts !== "PHYS 1012 | PHYS 2261 | PHYS 4201") return "courses: " + opts;
+      if (opts !== "CHEM 1211 | MATH 2121 | PHYS 1012 | PHYS 2261 | PHYS 4201")
+        return "courses: " + opts;
+      // A tick keeps the menu as it was: the same node, scrolled where it was.
+      // Squeezed, so five rows are enough to scroll.
+      const list = menuRows()[0].parentNode, menu = list.parentNode;
+      list.style.maxHeight = "60px";
+      list.scrollTop = 40;
+      const was = list.scrollTop;
+      if (!was) return "the squeezed list does not scroll";
+      const lastBox = menuRows()[menuRows().length - 1].querySelector("input");
+      click(lastBox);
+      await waitFor("the tick to apply", () => $$("img", main()).length === 1);
+      if (menuRows()[0].parentNode.parentNode !== menu) return "the menu was drawn again";
+      if (list.scrollTop !== was) return "the list scrolled from " + was + " to " + list.scrollTop;
+      click(menuRows()[menuRows().length - 1].querySelector("input"));
+      await waitFor("all three again", () => $$("img", main()).length === 3);
+      list.style.maxHeight = "";
+
+      // A W and a WF are still registrations: Mary-Jo withdrew from both.
+      for (const course of ["MATH 212", "CHEM 121"]) {
+        const row = menuRows().filter((l) => text(l).indexOf(course) === 0)[0];
+        click(row.querySelector("input"));
+        await waitFor("Mary-Jo alone", () => $$("img", main()).length === 1 &&
+          /Mary-Jo O'Brien/.test(text(main())));
+        click(menuRows().filter((l) => text(l).indexOf(course) === 0)[0].querySelector("input"));
+        await waitFor("all three again", () => $$("img", main()).length === 3);
+      }
 
       // Searchable: the box has the keyboard, spaces do not matter, and a
       // search offers to tick everything it found.
@@ -439,6 +465,34 @@ CHECKS = [
       // A filtered view is a group waiting to be made.
       const btn = containing("button", "New group", side())[0];
       if (text(btn) !== "+ New group from these 1") return "group button: " + text(btn);
+      return true;
+    """),
+
+    ("filter by courses a student has never registered for", r"""
+      await openFall101();
+      const chip = () => containing("button", "Never registered for", main())[0];
+      const menuRows = () => $$("label", main()).filter((l) => l.querySelector('input[type="checkbox"]'));
+      const toggle = (course) => click(menuRows()
+        .filter((l) => text(l).indexOf(course) === 0)[0].querySelector("input"));
+      const shown = () => $$("img", main()).map((i) => text(i.parentNode.children[1])).sort().join(", ");
+      click(byText("button", "Filter", main()));
+      await waitFor("the filter bar", () => chip());
+      click(chip());
+      // Every course on anyone's record, in any term.
+      await waitFor("the course menu", () => menuRows().length === 7, 9000);
+      if (!/none of the ticked courses/.test(text(chip().parentNode)))
+        return "the menu does not say it excludes";
+      // Jane and John took PHYS 232 last spring; Mary-Jo never has.
+      toggle("PHYS 232");
+      await waitFor("Mary-Jo alone", () => shown() === "Mary-Jo O'Brien");
+      toggle("PHYS 232");
+      await waitFor("all three", () => $$("img", main()).length === 3);
+      // A W counts as registered: Mary-Jo withdrew from MATH 212.
+      toggle("MATH 212");
+      await waitFor("Jane and John", () => shown() === "Jane A Doe, John Smith");
+      // More than one ticked keeps those with none of them: only John has neither.
+      toggle("PHYS 101");
+      await waitFor("John alone", () => shown() === "John Smith");
       return true;
     """),
 
