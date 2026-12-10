@@ -198,7 +198,16 @@ Each row: `term`, `termCode`, `crn`, `course`, `courseTitle`, `subjectCode`,
 This is the richest single call on the faculty side — a whole transcript, with
 grades and credits, for one request.
 
-**Check `studentProfile.bannerId` against the student you asked about.** A
+**Check `studentProfile` against the student you asked about, by UIN and
+by name.** The console used to read `bannerId` alone and skip the check when
+it was missing, so an answer naming its student only by `name` was never
+checked. Records reported mixed up were a classmate's, with no error shown,
+which is what that gap produces. The name is now compared by surname (see
+`nameFits` in `30-banner.js`). With `?debug`, each answer logs whether a UIN
+and a name were there to check, and the keys `studentProfile` carried, with
+no values. Those keys in a real session would settle which fields ODU sends.
+
+The UIN check came first: A
 student pane, mostly in groups, has shown another student's schedule. The
 console now refuses an answer that names a different `bannerId`, asks once
 more on its own, and shows an error if the second answer is wrong too. Whether

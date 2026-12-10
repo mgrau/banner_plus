@@ -485,6 +485,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if u.path == "/cross-grid":
             self.server.grid_crossed = int(q.get("n", "1"))
             return self.send_json(True)
+        # From here on, a history answer names its student only by name, with
+        # no bannerId, as ODU's may.
+        if u.path == "/profile-name-only":
+            self.server.profile_name_only = True
+            return self.send_json(True)
         # From here on, a roster's detail list comes back in reverse, out of
         # step with the summary, which stays in name order.
         if u.path == "/shuffle-roster":
@@ -716,7 +721,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 grid = next(o for o in STUDENTS if o != p and o in HISTORY)
             return self.send_json({
                 "registrationGrid": {"result": HISTORY.get(grid, [])},
-                "studentProfile": {"name": s.get("name"), "bannerId": s.get("uin")}})
+                "studentProfile": ({"name": s.get("name")} if self.server.profile_name_only
+                                   else {"name": s.get("name"), "bannerId": s.get("uin")})})
 
         return self.not_found()
 
@@ -748,6 +754,7 @@ def serve(port: int, console_js: str, hub_html: str, verbose: bool = False):
     srv.history_slow = None    # see /slow-history
     srv.grid_crossed = 0       # see /cross-grid
     srv.roster_shuffled = False  # see /shuffle-roster
+    srv.profile_name_only = False  # see /profile-name-only
     srv.navs = []              # pages loaded into a tab, in order; see /navs
     srv.verbose = verbose
     return srv
