@@ -27,7 +27,8 @@ three you teach in.
 **Rosters as a grid of faces.** Click one for detail; tick the corner to select,
 or shift-click to select everyone between it and the last one you touched.
 Or switch to a table — sortable, with resizable columns — when you are reading
-rather than recognising.
+rather than recognising. **Columns** hides the ones you don't need and resets the
+widths; double-click a column's edge to reset just that one.
 Shift-click more classes or groups in the sidebar to see them as one roster,
 each student once, with the table saying which of them each came from.
 Under **Filter**, narrow any of these by major (a double major counts under
@@ -104,7 +105,7 @@ Spring and see who is set up for it. Passing or being registered for a course
 counts as having its prerequisites. That covers placement and AP or transfer
 credit, which aren't in the registration history.
 
-**Pathway report** prints this for the selected students, or everyone shown,
+**Pathway report** (the clipboard icon above the roster) prints this for the selected students, or everyone shown,
 grouped by status: off track at the top, complete at the bottom, with how far
 each student has got in a column of its own. Print it, or save it as a PDF from
 the print dialog.
@@ -122,7 +123,7 @@ paste UINs. Each way opens the same membership list before saving, because
 building a group is not the same as being sure of it. They behave like a roster
 everywhere else.
 
-**Printable sheets**: a photo roster with names, UINs and colour-coded majors —
+**Printable sheets**: a photo roster (the printer icon) with names, UINs and colour-coded majors —
 five faces across by default, on a slider in settings, because how big a face
 has to be to be recognised is a judgement about your room — and a free-time
 sheet.

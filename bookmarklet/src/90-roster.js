@@ -319,6 +319,98 @@ document.addEventListener("keydown", function (ev) {
   renderMain();
 });
 
+/* The two printouts are icons, with their names as the tooltip and the
+ * aria-label. Spelled out, the toolbar ran to two lines beside a narrowed
+ * pane, and the sheets they make are things you reach for, not read for. */
+var ICON_PRINT = '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/>' +
+  '<rect x="7" y="14" width="10" height="7"/><circle cx="17.5" cy="12" r=".6" fill="currentColor"/>';
+var ICON_REPORT = '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.5h6V4"/>' +
+  '<path d="M8.5 10l1.5 1.5 2.5-2.5M8.5 16l1.5 1.5 2.5-2.5M14.5 10.5h2M14.5 16.5h2"/>';
+
+function iconButton(paths, label, title) {
+  var b = btn("");
+  b.setAttribute("aria-label", label);
+  b.title = title || label;
+  b.style.padding = "6px 8px";
+  b.style.display = "inline-flex";
+  b.style.alignItems = "center";
+  b.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    paths + "</svg>";
+  return b;
+}
+
+/* Hiding a column, like widening one, is a preference that outlives the
+ * roster, so it is stored with the widths. Name stays: a row nobody can put a
+ * name to is not much use, and it carries the confidential flag. */
+var COLHIDE_KEY = "banner_console_colhide";
+var colHidden = {};
+try { colHidden = JSON.parse(localStorage.getItem(COLHIDE_KEY)) || {}; } catch (e) { colHidden = {}; }
+function saveColHidden() {
+  try { localStorage.setItem(COLHIDE_KEY, JSON.stringify(colHidden)); } catch (e) {}
+}
+
+var colsOpen = false;
+
+function columnsButton() {
+  var wrap = el("div", { "data-bc-cols": "1", style: { position: "relative" } });
+  var nHidden = tableColumns().filter(function (c) { return colHidden[c.key]; }).length;
+  var b = btn(nHidden ? "Columns · " + nHidden + " hidden" : "Columns");
+  b.title = "Show or hide columns, or reset their widths";
+  if (colsOpen) b.style.background = "#f4f6fa";
+  b.onclick = function () { colsOpen = !colsOpen; renderMain(); };
+  wrap.appendChild(b);
+  if (!colsOpen) return wrap;
+
+  var menu = el("div", { style: {
+    position: "absolute", top: "calc(100% + 4px)", right: "0", zIndex: "6",
+    background: "#fff", border: "1px solid #c7d0dd", borderRadius: "8px",
+    boxShadow: "0 8px 24px rgba(15,18,25,.16)", padding: "4px 0",
+    minWidth: "180px", maxHeight: "360px", overflowY: "auto" } });
+  tableColumns().forEach(function (c) {
+    var row = el("label", { style: {
+      display: "flex", alignItems: "center", gap: "8px", padding: "5px 12px",
+      cursor: c.key === "name" ? "default" : "pointer", whiteSpace: "nowrap",
+      color: c.key === "name" ? "#9aa1ab" : "inherit" } });
+    var box = el("input", { type: "checkbox",
+      style: { margin: "0", accentColor: "#2a78d6", cursor: "inherit" } });
+    box.checked = !colHidden[c.key];
+    box.disabled = c.key === "name";
+    box.onchange = function () {
+      if (box.checked) delete colHidden[c.key]; else colHidden[c.key] = true;
+      saveColHidden();
+      var y = main.scrollTop;
+      renderMain();
+      main.scrollTop = y;
+    };
+    row.appendChild(box);
+    row.appendChild(el("span", { text: c.label }));
+    menu.appendChild(row);
+  });
+  var reset = el("button", { text: "Reset column widths", style: {
+    display: "block", width: "100%", border: "0", borderTop: "1px solid #eef1f5",
+    background: "transparent", color: "#2a78d6", cursor: "pointer", font: "inherit",
+    fontSize: "12px", fontWeight: "600", padding: "7px 12px 5px", marginTop: "4px",
+    textAlign: "left" } });
+  reset.title = "Back to the default widths. Double-click a column's edge to reset just that one.";
+  reset.onclick = function () { colW = {}; saveColW(); renderMain(); };
+  menu.appendChild(reset);
+  wrap.appendChild(menu);
+  return wrap;
+}
+
+document.addEventListener("mousedown", function (ev) {
+  if (!colsOpen || !document.getElementById("bc-app")) return;
+  if (ev.target.closest && ev.target.closest("[data-bc-cols]")) return;
+  colsOpen = false;
+  renderMain();
+}, true);
+document.addEventListener("keydown", function (ev) {
+  if (ev.key !== "Escape" || !colsOpen || !document.getElementById("bc-app")) return;
+  colsOpen = false;
+  renderMain();
+});
+
 function renderMain() {
   main.innerHTML = "";
   if (!S.source) {
@@ -361,7 +453,7 @@ function renderMain() {
       borderLeft: i ? "1px solid " + (on ? "#2a78d6" : "#c7d0dd") : "0" } });
     b.onclick = function () {
       if (S.table === o[1]) return;
-      S.table = o[1]; saveView(); renderMain();
+      S.table = o[1]; colsOpen = false; saveView(); renderMain();
     };
     seg.appendChild(b);
   });
@@ -388,14 +480,16 @@ function renderMain() {
   };
   var none = btn("Clear"); none.onclick = function () { S.sel = {}; renderMain(); };
   var sched = btn("Scheduling", true); sched.onclick = openScheduling;
-  var pr = btn("Print photo roster"); pr.onclick = printPhotoRoster;
+  var pr = iconButton(ICON_PRINT, "Print photo roster");
+  pr.onclick = printPhotoRoster;
   // Offering "Select all" and "Print photo roster" for an empty group is a
   // menu of things that cannot happen.
   if (S.students.length) {
+    if (S.table) acts.appendChild(columnsButton());
     [all, none, sched, pr].forEach(function (b) { acts.appendChild(b); });
     if (pathways().length) {
-      var rep = btn("Pathway report");
-      rep.title = "Where the selected students (or everyone shown) stand on each pathway, to print or save as PDF";
+      var rep = iconButton(ICON_REPORT, "Pathway report",
+        "Where the selected students (or everyone shown) stand on each pathway, to print or save as PDF");
       rep.onclick = printPathwayReport;
       acts.appendChild(rep);
     }
@@ -545,7 +639,17 @@ function addResizer(th, colEl, key, COLS) {
   var grip = el("div", { style: {
     position: "absolute", top: "0", right: "-3px", width: "7px", height: "100%",
     cursor: "col-resize", userSelect: "none" } });
+  grip.title = "Drag to resize. Double-click for the default width.";
   grip.onclick = function (ev) { ev.stopPropagation(); };
+  // On the edge rather than the heading, as in a spreadsheet: a double-click
+  // on the heading is two clicks, and each one sorts.
+  grip.ondblclick = function (ev) {
+    ev.stopPropagation();
+    delete colW[key];
+    saveColW();
+    colEl.style.width = widthOf(key) + "px";
+    tblRef.style.minWidth = tableWidth(COLS) + "px";
+  };
   grip.onmousedown = function (ev) {
     ev.preventDefault(); ev.stopPropagation();
     var startX = ev.clientX;
@@ -581,7 +685,9 @@ function byAdmit(a, b) {
   return x.year - y.year || SEASON_ORDER[x.season] - SEASON_ORDER[y.season];
 }
 
-function studentTable() {
+/* Every column the table can show, hidden or not: the table draws the shown
+ * ones, and the Columns menu lists them all. */
+function tableColumns() {
   var COLS = [
     { key: "name", label: "Name", get: function (s) { return s.name; }, cmp: byName },
     { key: "uin", label: "UIN", get: function (s) { return s.uin; } },
@@ -597,7 +703,7 @@ function studentTable() {
   /* A column per pathway. It needs registrations, which a class roster does
    * not carry, so the table asks for them: somebody who has defined a pathway
    * and is reading a table wants that column filled, not a click to fill it.
-   * The photo grid does not ask. */
+   * The photo grid does not ask, and nor does a table with the column hidden. */
   var term = curTerm();
   pathways().forEach(function (pw) {
     var memo = {};
@@ -628,7 +734,14 @@ function studentTable() {
         return pathwayCompare(x, y);
       } });
   });
-  if (pathways().length) loadFilterHistories();
+  return COLS;
+}
+
+function studentTable() {
+  var COLS = tableColumns().filter(function (c) {
+    return c.key === "name" || !colHidden[c.key];
+  });
+  if (COLS.some(function (c) { return /^pw:/.test(c.key); })) loadFilterHistories();
   var col = COLS.filter(function (c) { return c.key === tableSort.col; })[0] || COLS[0];
   // Every column is text. numeric:true keeps UINs and "2Y"-style values in
   // human order rather than lexical. Name brings its own comparison, because
