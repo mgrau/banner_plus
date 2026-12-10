@@ -323,6 +323,37 @@ onBridge(function () {
     drawAdvisors(advisorsShown.box, advisorsShown.s);
 });
 
+/* Up and down step through the roster with the student pane open, so a class
+ * can be read one record after another without reaching for the mouse.
+ *
+ * The order is the roster's as drawn: the table's sort, or the grid's order,
+ * where Up and Down mean previous and next rather than the row above, since
+ * how many cards make a row depends on the width of the window. It stops at
+ * either end rather than wrapping, so holding the key cannot lap the class.
+ *
+ * Not while typing, with a modifier held, or with the course pane or a
+ * dialog on top: the key belongs to whatever has it there. */
+function stepFocus(by) {
+  var i = shownOrder.indexOf(S.focus);
+  if (i < 0) return;
+  var next = shownOrder[i + by];
+  if (!next) return;
+  focusStudent(next);
+  // Drawn again by focusStudent, so its node is the new one.
+  if (next._node && next._node.scrollIntoView) next._node.scrollIntoView({ block: "nearest" });
+}
+
+document.addEventListener("keydown", function (ev) {
+  if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+  if (!S.focus || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+  if (!document.getElementById("bc-app")) return;
+  var t = ev.target, tag = t && t.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable)) return;
+  if (courseIsOpen() || drawerIsOpen() || document.querySelector("#bc-app [data-bc-modal]")) return;
+  ev.preventDefault();
+  stepFocus(ev.key === "ArrowDown" ? 1 : -1);
+});
+
 function focusStudent(s) {
   S.focus = s;
   renderMain();

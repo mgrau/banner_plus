@@ -32,7 +32,8 @@ rather than recognising.
 major they held in every term on record — so a change of major shows — this
 term's schedule with rooms, times and instructors, and the full registration
 history laid out as a transcript — seasons across, academic years down, newest
-first.
+first. With it open, the up and down arrow keys step to the previous and next
+student in the roster, in the order shown.
 
 **Shared free time.** Select any set of students and get a heatmap of when they
 are collectively not in class, with the best windows listed. Pointed at a class
