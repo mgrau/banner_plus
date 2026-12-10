@@ -709,6 +709,17 @@ CHECKS = [
         [["Chemistry"], false], [["—"], true], [[], true]];
       for (const [m, want] of applies)
         if (pathwayApplies(pw, who(m)) !== want) return "applies to " + JSON.stringify(m) + ": " + !want;
+      // "*" is any run of characters; the rest is literal and matched whole.
+      const wild = parsePathways("major *phys* | Physics (BS)\nMATH 211").pathways[0];
+      const wilds = [
+        [["Astrophysics"], true], [["Physics Education"], true], [["PHYSICS"], true],
+        [["Chemistry"], false], [["Physics (BS)"], true], [["Biophysicist"], true]];
+      for (const [m, want] of wilds)
+        if (pathwayApplies(wild, who(m)) !== want) return "*phys* applies to " + JSON.stringify(m) + ": " + !want;
+      if (pathwayApplies(parsePathways("major Phys\nMATH 211").pathways[0], who(["Physics"])))
+        return "a major without * matched part of a name";
+      if (pathwayApplies(parsePathways("major Physics (BS)\nMATH 211").pathways[0], who(["Physics BS"])))
+        return "brackets in a major were read as a pattern";
       if (!pathwayApplies(parsePathways("MATH 211").pathways[0], who(["Chemistry"])))
         return "a pathway with no major line left out a chemist";
 
@@ -802,6 +813,12 @@ CHECKS = [
       const ladder = area2.value;
       retype("major Phyiscs\n" + ladder);
       await waitFor("the spelling hint", () => /No student shown has the major “Phyiscs”/.test(text(card2)));
+      // A wildcard that matches someone shown is no spelling mistake.
+      retype("major *phys*\n" + ladder);
+      await waitFor("a clean wildcard read", () => /for \*phys\* majors/.test(text(card2)) &&
+        !/No student shown/.test(text(card2)));
+      retype("major *chem*\n" + ladder);
+      await waitFor("the wildcard hint", () => /No student shown has the major “\*chem\*”/.test(text(card2)));
       retype("major Physics\n" + ladder);
       await waitFor("a clean read", () => /for Physics majors/.test(text(card2)) &&
         !/No student shown/.test(text(card2)));

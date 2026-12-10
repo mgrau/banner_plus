@@ -120,7 +120,8 @@ function showPathwayEditor(onSaved) {
           "is taught; unmarked, every term. \u201c(any time)\u201d is a required " +
           "course that is never late, so never makes a student behind. " +
           "\u201cmajor Physics\u201d limits the pathway to those majors " +
-          "(\u201c|\u201d for more than one). \u201cgrade\u201d sets the " +
+          "(\u201c|\u201d for more than one, and \u201c*\u201d for any letters: " +
+          "\u201cmajor *phys*\u201d takes every major with \u201cphys\u201d in it). \u201cgrade\u201d sets the " +
           "lowest passing grade (C if left out)." }));
 
   var area = el("textarea", { spellcheck: "false", style: {
@@ -198,12 +199,12 @@ function showPathwayEditor(onSaved) {
             (r.pathway.majors ? ", for " + r.pathway.majors.join(" or ") + " majors" : "") }));
     /* A misspelt major judges nobody and says nothing, so name any that no
      * student in view has. Only a hint: the view may be one class. */
-    var seen = {};
-    S.everyone.forEach(function (s) {
-      (s.majors || []).forEach(function (m) { seen[String(m).toLowerCase()] = 1; });
-    });
+    var seen = [];
+    S.everyone.forEach(function (s) { seen = seen.concat(s.majors || []); });
     if (r.pathway && r.pathway.majors && S.everyone.length) {
-      var unseen = r.pathway.majors.filter(function (m) { return !seen[m.toLowerCase()]; });
+      var unseen = r.pathway.majors.filter(function (p) {
+        return !seen.some(function (m) { return majorMatches(p, m); });
+      });
       if (unseen.length) read.appendChild(el("div", { style: { color: "#9a6b00" },
         text: "No student shown has the major " + unseen.map(function (m) {
           return "\u201c" + m + "\u201d"; }).join(" or ") +
