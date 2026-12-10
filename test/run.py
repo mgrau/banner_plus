@@ -121,10 +121,14 @@ CHECKS = [
       const row = await waitFor("the testing switch", () =>
         containing("label", "Use the testing version", drawer())[0]);
       if (/TESTING/.test(text(app().children[0]))) return "the regular build says TESTING";
+      const bg = () => getComputedStyle(app().children[0]).backgroundColor;
+      const regularBg = bg();
       const first = app();
       row.querySelector("input").click();
       await waitFor("the testing build", () => app() !== first &&
         /TESTING/.test(text(app().children[0])));
+      // The whole toolbar, not only a tag, says which version this is.
+      if (bg() === regularBg) return "the testing toolbar looks like the regular one";
       if (localStorage.getItem("banner_plus_channel") !== "testing")
         return "the choice was not remembered";
       const hits = await (await fetch("/hits")).json();
@@ -138,6 +142,15 @@ CHECKS = [
       await waitFor("the regular build", () => app() !== second &&
         document.getElementById("bc-app") && !/TESTING/.test(text(app().children[0])));
       if (localStorage.getItem("banner_plus_channel") !== null) return "the choice outlived unticking";
+      return true;
+    """),
+
+    ("Settings names the version, filled in by the build", r"""
+      await booted();
+      const line = await waitFor("the version line", () =>
+        $$("div", drawer()).filter((n) => /^Banner Plus /.test(text(n)))[0]);
+      if (!/^Banner Plus \d+\.\d+\.\d+(\+[0-9a-f]{7})?$/.test(text(line)))
+        return "the version line reads: " + text(line);
       return true;
     """),
 
@@ -322,6 +335,51 @@ CHECKS = [
         return "no error shown: " + t.slice(0, 300);
       if (/Not registered this term|Major by term|Transcript/.test(t))
         return "an empty record is drawn as if it were the record: " + t.slice(0, 300);
+      return true;
+    """),
+
+    ("a slow record does not land in the pane of the student clicked after it", r"""
+      await openFall101();
+      await fetch("/slow-history?uin=01234567");
+      const card = (re) => $$("img", main()).filter((i) => re.test(text(i.parentNode)))[0].parentNode;
+      click(card(/Jane A Doe/));
+      click(card(/John Smith/));
+      await waitFor("John's schedule", () => containing("tr", "PHYS 420", rightPane()).length);
+      // Jane's answer arrives after John's has been drawn. Wait for her
+      // fetch to finish all the way, then let its callbacks run.
+      const jane = S.students.filter((s) => s.uin === "01234567")[0];
+      await waitFor("Jane's record", () => jane.history &&
+        jane.history.some((c) => c.meetings && c.meetings.length), 6000);
+      await new Promise((r) => setTimeout(r));
+      if (!byText("div", "John Smith", rightPane())) return "the pane is no longer John's";
+      if (containing("tr", "PHYS 101", rightPane()).length)
+        return "Jane's PHYS 101 is drawn under John's name";
+      return true;
+    """),
+
+    ("a record Banner answered for somebody else is asked again, not shown", r"""
+      await openFall101();
+      await fetch("/cross-history");
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("the pane to finish", () => !/Loading record/.test(text(rightPane())));
+      if (containing("tr", "PHYS 101", rightPane()).length)
+        return "Jane's PHYS 101 is drawn as John's";
+      if (!containing("tr", "PHYS 420", rightPane()).length)
+        return "John's own schedule is missing: " + text(rightPane()).slice(0, 300);
+      return true;
+    """),
+
+    ("a record that is still somebody else's on a second ask says so", r"""
+      await openFall101();
+      await fetch("/cross-history?n=2");
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("the pane to finish", () => !/Loading record/.test(text(rightPane())));
+      const t = text(rightPane());
+      if (!/different student's record/.test(t)) return "no error shown: " + t.slice(0, 300);
+      if (/PHYS 101|Transcript/.test(t)) return "a record was drawn anyway: " + t.slice(0, 300);
+      // Nothing wrong was cached: asking again, with Banner behaving, works.
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("John's schedule", () => containing("tr", "PHYS 420", rightPane()).length);
       return true;
     """),
 
@@ -650,6 +708,9 @@ CHECKS = [
       await waitFor("roster", () => $$("img", main()).length >= 1, 9000);
       if (!/Linh Nguyen/.test(text(main()))) return "group roster: " + text(main()).slice(0, 200);
       // A pasted student has no CRN, so this exercises the CRN-free endpoints.
+      // The major arrives after the photos, so it is waited for, not read.
+      await waitFor("the major for a group member", () => /Chemistry/.test(text(main())), 9000)
+        .catch(() => null);
       if (!/Chemistry/.test(text(main()))) return "major not filled in for a group member";
       return true;
     """),
@@ -753,6 +814,9 @@ CHECKS = [
     ("dragging a student onto a group adds them", r"""
       await makeGroup("Drop target");
       await openFall101();
+      // The photo pass ends by writing the status line, which would replace
+      // the "added to" message if it landed after the drop.
+      await waitFor("the photos to finish", () => /^\d+ students/.test(status()), 9000);
       const img = $$("img", main())[0];
       const dt = new DataTransfer();
       img.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
@@ -760,7 +824,8 @@ CHECKS = [
       grp.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
       grp.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: dt }));
       img.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
-      await sleep(80);
+      await waitFor("the drop to be reported", () => /added to Drop target/.test(status()))
+        .catch(() => null);
       if (!/added to Drop target/.test(status())) return "status says: " + status();
       if (!/1 students/.test(text(groupRows()[0]))) return "group shows " + text(groupRows()[0]);
       return true;
@@ -903,7 +968,8 @@ INTERNAL = {"a term is current until a few days after its exams",
             "printed photo roster fits and carries a legend",
             "printed free-time sheet names who was left out",
             "the slider sets how many faces reach a printed row",
-            "the planner link carries the whole record in its fragment"}
+            "the planner link carries the whole record in its fragment",
+            "a slow record does not land in the pane of the student clicked after it"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -996,6 +1062,8 @@ def run_one(srv, url: str, timeout: int = 45) -> tuple[bool, str]:
     srv.warm = False           # every check gets a cold Banner session
     srv.student_warm = None
     srv.history_down = False
+    srv.history_crossed = 0
+    srv.history_slow = None
     srv.hits.clear()
     srv.navs.clear()
     profile = Path(tempfile.mkdtemp(prefix="bp-chrome-"))
