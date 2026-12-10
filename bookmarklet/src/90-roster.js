@@ -343,13 +343,100 @@ function saveColHidden() {
   try { localStorage.setItem(COLHIDE_KEY, JSON.stringify(colHidden)); } catch (e) {}
 }
 
+/* The order of the table's columns, by key, and kept like the widths. Name
+ * stays first and is never in it: every other column is about the student
+ * the name identifies. */
+var COLORDER_KEY = "banner_console_colorder";
+var colOrder = [];
+try { colOrder = JSON.parse(localStorage.getItem(COLORDER_KEY)) || []; } catch (e) { colOrder = []; }
+function saveColOrder() {
+  try { localStorage.setItem(COLORDER_KEY, JSON.stringify(colOrder)); } catch (e) {}
+}
+
+/* The saved order, with any column it has never seen (a new pathway, or
+ * "In" in a view of several) put back after the column it follows by
+ * default, rather than at the far end. */
+function orderColumns(COLS) {
+  var rest = COLS.slice(1);
+  var out = rest.filter(function (c) { return colOrder.indexOf(c.key) >= 0; })
+    .sort(function (a, b) { return colOrder.indexOf(a.key) - colOrder.indexOf(b.key); });
+  rest.forEach(function (c, i) {
+    if (colOrder.indexOf(c.key) >= 0) return;
+    var after = -1;
+    if (i) out.forEach(function (x, j) { if (x.key === rest[i - 1].key) after = j; });
+    out.splice(after + 1, 0, c);
+  });
+  return [COLS[0]].concat(out);
+}
+
+// Puts one column before another, or last when there is no other.
+function moveColumn(key, beforeKey) {
+  var keys = tableColumns().slice(1).map(function (c) { return c.key; })
+    .filter(function (k) { return k !== key; });
+  var at = beforeKey ? keys.indexOf(beforeKey) : -1;
+  keys.splice(at < 0 ? keys.length : at, 0, key);
+  colOrder = keys;
+  saveColOrder();
+  var y = main.scrollTop;
+  renderMain();
+  main.scrollTop = y;
+}
+
+/* Dragging a column, in the headings or in the Columns menu. Its own
+ * variable, not dragCarry, so a group in the sidebar never offers to take a
+ * column. Which half of the target the pointer is over says whether the
+ * column lands before it or after it, and a line on that edge shows which.
+ * Name can be dropped on, which puts the column first, but never moved. */
+var colDrag = null;
+
+function columnDragTarget(node, c, COLS, across) {
+  var edge = across ? "borderLeft" : "borderTop", far = across ? "borderRight" : "borderBottom";
+  function before(ev) {
+    if (c.key === "name") return false;
+    var r = node.getBoundingClientRect();
+    return across ? ev.clientX < r.left + r.width / 2 : ev.clientY < r.top + r.height / 2;
+  }
+  function unmark() { node.style[edge] = ""; node.style[far] = ""; }
+  node.addEventListener("dragover", function (ev) {
+    if (!colDrag || colDrag === c.key) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "move";
+    unmark();
+    node.style[before(ev) ? edge : far] = "2px solid #2a78d6";
+  });
+  node.addEventListener("dragleave", unmark);
+  node.addEventListener("drop", function (ev) {
+    if (!colDrag) return;
+    ev.preventDefault();
+    unmark();
+    var key = colDrag;
+    colDrag = null;
+    if (key === c.key) return;
+    var i = COLS.indexOf(c);
+    var next = before(ev) ? c : COLS[i + 1];
+    if (next && next.key === key) next = COLS[i + 2];
+    moveColumn(key, next ? next.key : null);
+  });
+}
+
+function columnDragSource(node, c) {
+  if (c.key === "name") return;
+  node.draggable = true;
+  node.addEventListener("dragstart", function (ev) {
+    colDrag = c.key;
+    ev.dataTransfer.effectAllowed = "move";
+    try { ev.dataTransfer.setData("text/plain", c.label); } catch (e) {}
+  });
+  node.addEventListener("dragend", function () { colDrag = null; });
+}
+
 var colsOpen = false;
 
 function columnsButton() {
   var wrap = el("div", { "data-bc-cols": "1", style: { position: "relative" } });
   var nHidden = tableColumns().filter(function (c) { return colHidden[c.key]; }).length;
   var b = withIcon(btn(nHidden ? "Columns · " + nHidden + " hidden" : "Columns"), ICONS.columns);
-  b.title = "Show or hide columns, or reset their widths";
+  b.title = "Show, hide or reorder columns, or reset their widths";
   if (colsOpen) b.style.background = "#f4f6fa";
   b.onclick = function () { colsOpen = !colsOpen; renderMain(); };
   wrap.appendChild(b);
@@ -360,11 +447,16 @@ function columnsButton() {
     background: "#fff", border: "1px solid #c7d0dd", borderRadius: "8px",
     boxShadow: "0 8px 24px rgba(15,18,25,.16)", padding: "4px 0",
     minWidth: "180px", maxHeight: "360px", overflowY: "auto" } });
-  tableColumns().forEach(function (c) {
+  var ALL = tableColumns();
+  ALL.forEach(function (c) {
     var row = el("label", { style: {
       display: "flex", alignItems: "center", gap: "8px", padding: "5px 12px",
       cursor: c.key === "name" ? "default" : "pointer", whiteSpace: "nowrap",
       color: c.key === "name" ? "#9aa1ab" : "inherit" } });
+    row.setAttribute("data-bc-col", c.key);
+    if (c.key !== "name") row.title = "Drag to reorder";
+    columnDragSource(row, c);
+    columnDragTarget(row, c, ALL, false);
     var box = el("input", { type: "checkbox",
       style: { margin: "0", accentColor: "#2a78d6", cursor: "inherit" } });
     box.checked = !colHidden[c.key];
@@ -378,6 +470,16 @@ function columnsButton() {
     };
     row.appendChild(box);
     row.appendChild(el("span", { text: c.label }));
+    // A grip, so the row says it can be dragged before anyone tries. Drawn,
+    // not typed, so the row's text is still just the column's name.
+    if (c.key !== "name") {
+      var grip = svgIcon(ICONS.grip, 14);
+      grip.style.marginLeft = "auto";
+      grip.style.paddingLeft = "12px";
+      grip.style.color = "#9aa1ab";
+      grip.style.cursor = "grab";
+      row.appendChild(grip);
+    }
     menu.appendChild(row);
   });
   var reset = el("button", { text: "Reset column widths", style: {
@@ -388,6 +490,14 @@ function columnsButton() {
   reset.title = "Back to the default widths. Double-click a column's edge to reset just that one.";
   reset.onclick = function () { colW = {}; saveColW(); renderMain(); };
   menu.appendChild(reset);
+  if (colOrder.length) {
+    var resetO = el("button", { text: "Reset column order", style: {
+      display: "block", width: "100%", border: "0", background: "transparent",
+      color: "#2a78d6", cursor: "pointer", font: "inherit", fontSize: "12px",
+      fontWeight: "600", padding: "5px 12px", textAlign: "left" } });
+    resetO.onclick = function () { colOrder = []; saveColOrder(); renderMain(); };
+    menu.appendChild(resetO);
+  }
   wrap.appendChild(menu);
   return wrap;
 }
@@ -729,7 +839,7 @@ function tableColumns() {
         return pathwayCompare(x, y);
       } });
   });
-  return COLS;
+  return orderColumns(COLS);
 }
 
 function studentTable() {
@@ -790,6 +900,10 @@ function studentTable() {
       renderMain();
     };
     addResizer(th, colEls[i], c.key, COLS);
+    // The resize grip's mousedown is prevented, so a drag from the edge
+    // resizes and never starts a move.
+    columnDragSource(th, c);
+    columnDragTarget(th, c, COLS, true);
     hr.appendChild(th);
   });
   hr.appendChild(el("th", { style: { background: "#f4f6fa",
