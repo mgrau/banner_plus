@@ -831,6 +831,31 @@ CHECKS = [
       return true;
     """),
 
+    ("table view: dragging a selected row carries the selection to a group", r"""
+      await makeGroup("Row target");
+      await openFall101();
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      const rows = () => $$("tr", main()).slice(1);
+      // Nothing selected: every row sweeps, so none of them is a handle.
+      if (rows().some((r) => r.draggable)) return "an unselected row is draggable";
+      for (const r of rows().slice(0, 2)) click(r.querySelector('input[type="checkbox"]'));
+      if (!rows()[0].draggable || !rows()[1].draggable) return "a selected row is not draggable";
+      if (rows()[2].draggable) return "the unselected row became draggable";
+      // From the name, not the thumbnail: anywhere on the row is the handle.
+      const from = rows()[1].children[2];
+      const dt = new DataTransfer();
+      from.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+      const grp = groupRows()[0];
+      grp.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      grp.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: dt }));
+      from.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+      await waitFor("the group to fill", () => /2 students/.test(text(groupRows()[0])));
+      if (!/added to Row target/.test(status())) return "status says: " + status();
+      click(byText("button", "Photos", main()));
+      return true;
+    """),
+
     ("the planner link carries the whole record in its fragment", r"""
       await openFall101();
       const s = S.students.filter((x) => x.uin === "01234567")[0];
