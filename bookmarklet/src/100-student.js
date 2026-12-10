@@ -359,6 +359,10 @@ function focusStudent(s) {
   hydrate([s], curTerm()).then(function () {
     idle(null);
     if (S.table) renderMain();
+    /* Clicking another student while this one loads starts a second fetch,
+     * and the two can land in either order. Drawing this one late would put
+     * its schedule under the other student's name and photo. */
+    if (S.focus !== s) return;
     var out = [nodes[0], nodes[1], exitLinks(s)];
     if (s.historyError) {
       out.push(el("div", { text: "Couldn't load registration history: " + s.historyError +
@@ -431,6 +435,7 @@ function focusStudent(s) {
 
     showRight(out);
   }).catch(function (e) {
+    if (S.focus !== s) return;
     loading.textContent = "Couldn't load record: " + (e.message || e);
     loading.style.color = "#b3261e";
   });

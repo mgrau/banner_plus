@@ -18,8 +18,13 @@
  * drag that starts on the name simply does nothing, which reads as the feature
  * not existing.
  *
- * In the table it is still the thumbnail, because there a row already owns a
- * drag gesture for range-selection and one element cannot mean two things.
+ * In the table a selected row is the handle, and so is every thumbnail. A row
+ * already owns a drag gesture for range-selection, and one element cannot
+ * mean two things at once, so the row's state decides: drag from a selected
+ * row and the selection goes to a group, drag from an unselected one and you
+ * sweep a run of rows, the way Gmail and Finder split it. The thumbnail
+ * stays a handle on every row so one unselected student can still go
+ * without being selected first.
  *
  * Dragging a selected student carries the whole selection; dragging an
  * unselected one carries just that student, the way a file manager behaves. */
@@ -32,8 +37,6 @@ function dragPayload(s) {
 
 function makeDragHandle(node, s) {
   node.draggable = true;
-  // Stops the row's own range-select gesture from starting on the handle.
-  node.addEventListener("mousedown", function (ev) { ev.stopPropagation(); }, true);
   node.addEventListener("dragstart", function (ev) {
     var carry = dragPayload(s);
     ev.dataTransfer.effectAllowed = "copy";
@@ -359,6 +362,8 @@ function studentTable() {
     var on = !!S.sel[s.key];
     tr.style.background = S.focus === s ? "#e7f0fd" : (on ? "#e8f1ff" : "transparent");
     if (tr.__cb) tr.__cb.checked = on;
+    // Only a selected row is a handle; see dragPayload.
+    tr.draggable = on;
   }
 
   function applyDrag(toIdx) {
@@ -411,8 +416,13 @@ function studentTable() {
       background: S.focus === s ? "#e7f0fd" : (on ? "#e8f1ff" : "transparent") } });
     trOf.push({ s: s, tr: tr });
 
+    makeDragHandle(tr, s);
+    tr.draggable = on;
     tr.onmousedown = function (ev) {
       if (ev.button !== 0) return;
+      // A selected row is carried to a group by the browser's own drag, and
+      // sweeping would fight it.
+      if (S.sel[s.key]) return;
       drag = { from: idx, want: !S.sel[s.key], moved: false, x: ev.clientX, y: ev.clientY };
       document.addEventListener("mousemove", onMove, true);
       document.addEventListener("mouseup", onUp, true);
@@ -441,6 +451,8 @@ function studentTable() {
       objectFit: "cover", borderRadius: "4px", display: "block" } });
     s._img = im;
     makeDragHandle(im, s);
+    // Keeps the row's range-select from starting on the thumbnail.
+    im.addEventListener("mousedown", function (ev) { ev.stopPropagation(); });
     im.title = "Drag to a group in the sidebar";
     tdPic.appendChild(im);
     tr.appendChild(tdPic);
