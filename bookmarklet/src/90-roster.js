@@ -180,9 +180,9 @@ function filterBar() {
     bar.appendChild(wrap);
   });
   if (filterActive(S.filter).length) {
-    var clear = el("button", { text: "Clear filters", style: {
+    var clear = withIcon(el("button", { text: "Clear filters", style: {
       border: "0", background: "transparent", color: "#2a78d6", cursor: "pointer",
-      font: "inherit", fontSize: "12px", padding: "4px 2px" } });
+      font: "inherit", fontSize: "12px", padding: "4px 2px" } }), ICONS.clear);
     clear.onclick = function () { S.filter = {}; filterOpen = null; renderMain(); };
     bar.appendChild(clear);
   }
@@ -322,11 +322,6 @@ document.addEventListener("keydown", function (ev) {
 /* The two printouts are icons, with their names as the tooltip and the
  * aria-label. Spelled out, the toolbar ran to two lines beside a narrowed
  * pane, and the sheets they make are things you reach for, not read for. */
-var ICON_PRINT = '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/>' +
-  '<rect x="7" y="14" width="10" height="7"/><circle cx="17.5" cy="12" r=".6" fill="currentColor"/>';
-var ICON_REPORT = '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.5h6V4"/>' +
-  '<path d="M8.5 10l1.5 1.5 2.5-2.5M8.5 16l1.5 1.5 2.5-2.5M14.5 10.5h2M14.5 16.5h2"/>';
-
 function iconButton(paths, label, title) {
   var b = btn("");
   b.setAttribute("aria-label", label);
@@ -334,9 +329,7 @@ function iconButton(paths, label, title) {
   b.style.padding = "6px 8px";
   b.style.display = "inline-flex";
   b.style.alignItems = "center";
-  b.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-    'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    paths + "</svg>";
+  b.appendChild(svgIcon(paths, 17));
   return b;
 }
 
@@ -355,7 +348,7 @@ var colsOpen = false;
 function columnsButton() {
   var wrap = el("div", { "data-bc-cols": "1", style: { position: "relative" } });
   var nHidden = tableColumns().filter(function (c) { return colHidden[c.key]; }).length;
-  var b = btn(nHidden ? "Columns · " + nHidden + " hidden" : "Columns");
+  var b = withIcon(btn(nHidden ? "Columns · " + nHidden + " hidden" : "Columns"), ICONS.columns);
   b.title = "Show or hide columns, or reset their widths";
   if (colsOpen) b.style.background = "#f4f6fa";
   b.onclick = function () { colsOpen = !colsOpen; renderMain(); };
@@ -444,13 +437,14 @@ function renderMain() {
   var seg = el("div", { style: {
     display: "flex", border: "1px solid #c7d0dd", borderRadius: "7px",
     overflow: "hidden", marginRight: "4px" } });
-  [["Photos", false], ["Table", true]].forEach(function (o, i) {
+  [["Photos", false, ICONS.photos], ["Table", true, ICONS.table]].forEach(function (o, i) {
     var on = S.table === o[1];
     var b = el("button", { text: o[0], style: {
       padding: "5px 12px", border: "0", cursor: "pointer", font: "inherit", fontSize: "12px",
       background: on ? "#2a78d6" : "#fff", color: on ? "#fff" : "#41556f",
       fontWeight: on ? "600" : "400",
       borderLeft: i ? "1px solid " + (on ? "#2a78d6" : "#c7d0dd") : "0" } });
+    withIcon(b, o[2]);
     b.onclick = function () {
       if (S.table === o[1]) return;
       S.table = o[1]; colsOpen = false; saveView(); renderMain();
@@ -460,7 +454,7 @@ function renderMain() {
   acts.appendChild(seg);
 
   var nOn = filterActive(S.filter).length;
-  var fb = btn(nOn ? "Filter \u00b7 " + nOn : "Filter");
+  var fb = withIcon(btn(nOn ? "Filter \u00b7 " + nOn : "Filter"), ICONS.filter);
   fb.setAttribute("data-bc-filter", "1");
   if (nOn || filterShown) {
     fb.style.borderColor = "#2a78d6";
@@ -475,12 +469,12 @@ function renderMain() {
   };
   if (S.everyone.length) acts.appendChild(fb);
 
-  var all = btn("Select all"); all.onclick = function () {
+  var all = withIcon(btn("Select all"), ICONS.selectAll); all.onclick = function () {
     S.students.forEach(function (s) { S.sel[s.key] = true; }); renderMain();
   };
-  var none = btn("Clear"); none.onclick = function () { S.sel = {}; renderMain(); };
-  var sched = btn("Scheduling", true); sched.onclick = openScheduling;
-  var pr = iconButton(ICON_PRINT, "Print photo roster");
+  var none = withIcon(btn("Clear"), ICONS.clearSel); none.onclick = function () { S.sel = {}; renderMain(); };
+  var sched = withIcon(btn("Scheduling", true), ICONS.calendar); sched.onclick = openScheduling;
+  var pr = iconButton(ICONS.print, "Print photo roster");
   pr.onclick = printPhotoRoster;
   // Offering "Select all" and "Print photo roster" for an empty group is a
   // menu of things that cannot happen.
@@ -488,7 +482,7 @@ function renderMain() {
     if (S.table) acts.appendChild(columnsButton());
     [all, none, sched, pr].forEach(function (b) { acts.appendChild(b); });
     if (pathways().length) {
-      var rep = iconButton(ICON_REPORT, "Pathway report",
+      var rep = iconButton(ICONS.report, "Pathway report",
         "Where the selected students (or everyone shown) stand on each pathway, to print or save as PDF");
       rep.onclick = printPathwayReport;
       acts.appendChild(rep);
@@ -505,7 +499,7 @@ function renderMain() {
     var none2 = el("div", { style: { color: "#6b7280", padding: "24px 4px" } });
     none2.appendChild(el("div", { text: "Nobody here matches these filters.",
       style: { fontWeight: "600", marginBottom: "6px" } }));
-    var clr = btn("Clear filters");
+    var clr = withIcon(btn("Clear filters"), ICONS.clear);
     clr.onclick = function () { S.filter = {}; filterOpen = null; renderMain(); };
     none2.appendChild(clr);
     main.appendChild(none2);

@@ -59,6 +59,48 @@ function btn(label, primary) {
   } });
 }
 
+/* Line icons, drawn on a 24-unit grid in the button's own text colour, so
+ * one icon serves a plain button and a filled one alike. A labelled button
+ * keeps its words: the icon is there to be found at a glance, and the words
+ * say what it does. The icon carries no text, so the button's text is still
+ * just its label. */
+var ICONS = {
+  photos: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/>' +
+    '<rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  table: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9.5h18M3 14h18M9 5v14"/>',
+  filter: '<path d="M4 5h16l-6 7.5V18l-4 2v-7.5z"/>',
+  columns: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
+  selectAll: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  clearSel: '<rect x="4" y="4" width="16" height="16" rx="3"/>',
+  clear: '<path d="M7 7l10 10M17 7L7 17"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>' +
+    '<path d="M7.5 14h2M11 14h2M14.5 14h2M7.5 17.5h2M11 17.5h2"/>',
+  person: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.5 2 7.5 6"/>',
+  planner: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  print: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/>' +
+    '<rect x="7" y="14" width="10" height="7"/><circle cx="17.5" cy="12" r=".6" fill="currentColor"/>',
+  report: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.5h6V4"/>' +
+  '<path d="M8.5 10l1.5 1.5 2.5-2.5M8.5 16l1.5 1.5 2.5-2.5M14.5 10.5h2M14.5 16.5h2"/>'
+};
+
+function svgIcon(paths, size) {
+  var holder = el("span", { style: { display: "inline-flex", flex: "0 0 auto" } });
+  holder.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" ' +
+    'stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ' +
+    'aria-hidden="true">' + paths + "</svg>";
+  return holder;
+}
+
+// Puts an icon before a button's label, and returns the button.
+function withIcon(b, paths) {
+  b.insertBefore(svgIcon(paths, 14), b.firstChild);
+  b.style.display = "inline-flex";
+  b.style.alignItems = "center";
+  b.style.justifyContent = "center";
+  b.style.gap = "6px";
+  return b;
+}
+
 // toolbar
 var bar = el("div", { style: {
   display: "flex", alignItems: "center", gap: "8px", padding: "8px 12px",

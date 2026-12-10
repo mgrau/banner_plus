@@ -129,7 +129,7 @@ function exitLinks(s) {
   var links = el("div", { style: { display: "flex", gap: "6px", margin: "0 0 12px" } });
 
   if (s.uin) {
-    var prof = btn("Banner profile ↗");
+    var prof = withIcon(btn("Banner profile ↗"), ICONS.person);
     prof.title = "Opens this student's profile on the student self-service host, " +
       "where Banner keeps the official GPA, holds and test scores.";
     prof.style.flex = "1";
@@ -139,7 +139,7 @@ function exitLinks(s) {
 
   /* The whole record travels in the link's fragment — see 55-planner.js.
    * Nothing to paste, and nothing to parse at the far end. */
-  var pbtn = btn("Semester Planner ↗", true);
+  var pbtn = withIcon(btn("Semester Planner ↗", true), ICONS.planner);
   pbtn.title = "Opens the planner with this student's terms and coursework " +
     "already filled in. Nothing is uploaded: the record travels in the link.";
   pbtn.style.flex = "1";
