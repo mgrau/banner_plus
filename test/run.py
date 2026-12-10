@@ -121,10 +121,14 @@ CHECKS = [
       const row = await waitFor("the testing switch", () =>
         containing("label", "Use the testing version", drawer())[0]);
       if (/TESTING/.test(text(app().children[0]))) return "the regular build says TESTING";
+      const bg = () => getComputedStyle(app().children[0]).backgroundColor;
+      const regularBg = bg();
       const first = app();
       row.querySelector("input").click();
       await waitFor("the testing build", () => app() !== first &&
         /TESTING/.test(text(app().children[0])));
+      // The whole toolbar, not only a tag, says which version this is.
+      if (bg() === regularBg) return "the testing toolbar looks like the regular one";
       if (localStorage.getItem("banner_plus_channel") !== "testing")
         return "the choice was not remembered";
       const hits = await (await fetch("/hits")).json();
