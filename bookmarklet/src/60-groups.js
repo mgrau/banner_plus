@@ -48,8 +48,10 @@ function searchByName(query, term) {
     last = bits.pop(); first = bits.join(" ");
   }
   return resolveSearchType("", term).catch(function () { return null; }).then(function (st) {
-    return postJSON("studentPagesCommonSearch/searchResults",
-      { term: term, id: "", firstName: first, lastName: last, searchType: st || "Student" });
+    return aboutStudent(function () {
+      return postJSON("studentPagesCommonSearch/searchResults",
+        { term: term, id: "", firstName: first, lastName: last, searchType: st || "Student" });
+    });
   }).then(function (j) {
     return ((j && j.result) || []).map(function (r) {
       return { uin: String(r.id || ""), name: normName(r.name || "") ||

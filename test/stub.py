@@ -411,6 +411,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # ---- plumbing ---------------------------------------------------------
 
+    def make_current(self, p):
+        """In session mode, a request about a student makes them the session's
+        current student, and holds the line briefly, as real work would."""
+        if self.server.session_mode and p in STUDENTS:
+            self.server.current_student = p
+            time.sleep(0.03)
+
     def send_json(self, obj, code=200):
         body = json.dumps(obj).encode()
         self.send_response(code)
@@ -484,6 +491,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # student's courses: a crossing the studentProfile check can't see.
         if u.path == "/cross-grid":
             self.server.grid_crossed = int(q.get("n", "1"))
+            return self.send_json(True)
+        # From here on, Banner keeps a current student in the session, the way
+        # it seems to: every request about a student makes them current, and a
+        # history answer is the record of whoever is current when it is
+        # written, a moment after it was asked. Its studentProfile names
+        # nobody, so only keeping requests apart can keep answers right.
+        if u.path == "/session-student":
+            self.server.session_mode = True
             return self.send_json(True)
         # From here on, a history answer names its student only by name, with
         # no bannerId, as ODU's may.
@@ -569,6 +584,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if fam in ("studentContactCardPicture/picture", "classListPicture/picture"):
             p = pidm_of(q.get("bannerId", ""))
+            self.make_current(p)
             # 900003 has no photo on file: a data 404, not a routing one. The
             # resolver must not learn a prefix from it.
             if p is None or p == "900003":
@@ -577,6 +593,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if fam == "studentContactCard/retrieveData":
             p = pidm_of(q.get("bannerId", ""))
+            self.make_current(p)
             if p is None:
                 return self.not_found()
             s = STUDENTS[p]
@@ -588,6 +605,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if fam == "studentDetails/curriculum":
             p = pidm_of(q.get("bannerId", ""))
+            self.make_current(p)
             if p is None:
                 return self.not_found()
             return self.send_json({"data": curriculum(p)})
@@ -709,6 +727,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 p = base64.b64decode(body.get("xyz", "")).decode()
             except Exception:
                 p = ""
+            if self.server.session_mode and p in STUDENTS:
+                self.make_current(p)
+                time.sleep(0.15)
+                p = self.server.current_student
+                return self.send_json({"registrationGrid": {"result": HISTORY.get(p, [])},
+                                       "studentProfile": {}})
             if self.server.history_crossed and p in STUDENTS:
                 self.server.history_crossed -= 1
                 p = next(o for o in STUDENTS if o != p)
@@ -755,6 +779,8 @@ def serve(port: int, console_js: str, hub_html: str, verbose: bool = False):
     srv.grid_crossed = 0       # see /cross-grid
     srv.roster_shuffled = False  # see /shuffle-roster
     srv.profile_name_only = False  # see /profile-name-only
+    srv.session_mode = False   # see /session-student
+    srv.current_student = None
     srv.navs = []              # pages loaded into a tab, in order; see /navs
     srv.verbose = verbose
     return srv

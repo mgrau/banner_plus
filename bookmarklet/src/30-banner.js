@@ -323,7 +323,7 @@ function fetchPhoto(s) {
     if (i >= attempts.length) return Promise.resolve(null);
     return fetchPhotoAt(attempts[i++]).then(function (b) { return b; }, function () { return next(); });
   }
-  return next()
+  return aboutStudent(next)
     .then(function (b) {
       // A response that is not an image is a wrong endpoint or a login
       // redirect, not a student without a photo — do not turn it into a
@@ -375,8 +375,10 @@ function resolveSearchType(uin, term) {
 
 function lookupByUIN(uin, term) {
   return resolveSearchType(uin, term).then(function (st) {
-    return postJSON("studentPagesCommonSearch/searchResults",
-      { term: term, id: uin, firstName: "", lastName: "", searchType: st });
+    return aboutStudent(function () {
+      return postJSON("studentPagesCommonSearch/searchResults",
+        { term: term, id: uin, firstName: "", lastName: "", searchType: st });
+    });
   }).then(function (j) {
     var rows = (j && j.result) || [];
     var hit = rows.filter(function (r) {
@@ -401,9 +403,10 @@ function lookupByUIN(uin, term) {
  * has supplied one. */
 function fetchCurriculum(s, term) {
   if (!s.uin || !s.crn) return Promise.resolve(null);
-  return apiGet("studentDetails/curriculum", "term=" + encodeURIComponent(term) +
-    "&crn=" + encodeURIComponent(s.crn) + "&bannerId=" + encodeURIComponent(s.uin))
-    .then(function (j) {
+  return aboutStudent(function () {
+    return apiGet("studentDetails/curriculum", "term=" + encodeURIComponent(term) +
+      "&crn=" + encodeURIComponent(s.crn) + "&bannerId=" + encodeURIComponent(s.uin));
+  }).then(function (j) {
       var d = (j && j.data) || j || {};
       var pc = d.primaryCurriculum || {};
       var majors = majorsIn(d);
@@ -426,9 +429,10 @@ function fetchCurriculum(s, term) {
  * past, not stored: the console has no screen that wants them. */
 function fetchContactCard(s, term) {
   if (!s.uin) return Promise.resolve(null);
-  return apiGet("studentContactCard/retrieveData", "bannerId=" + encodeURIComponent(s.uin) +
-    "&termCode=" + encodeURIComponent(term))
-    .then(function (j) {
+  return aboutStudent(function () {
+    return apiGet("studentContactCard/retrieveData", "bannerId=" + encodeURIComponent(s.uin) +
+      "&termCode=" + encodeURIComponent(term));
+  }).then(function (j) {
       var c = (j && j.data && j.data.contactCard) || (j && j.contactCard) || null;
       if (!c) return null;
       if (c.primaryMajor && (!s.majors || !s.majors.length || s.majors[0] === "—"))
@@ -461,9 +465,10 @@ var majorCache = {};
 function fetchMajorAt(uin, termCode) {
   var k = uin + ":" + termCode;
   if (!majorCache[k]) {
-    majorCache[k] = apiGet("studentContactCard/retrieveData", "bannerId=" +
-      encodeURIComponent(uin) + "&termCode=" + encodeURIComponent(termCode))
-      .then(function (j) {
+    majorCache[k] = aboutStudent(function () {
+      return apiGet("studentContactCard/retrieveData", "bannerId=" +
+        encodeURIComponent(uin) + "&termCode=" + encodeURIComponent(termCode));
+    }).then(function (j) {
         var c = (j && j.data && j.data.contactCard) || (j && j.contactCard) || {};
         return c.primaryMajor || null;
       }).catch(function () { return null; });
@@ -587,8 +592,10 @@ function nameFits(answer, s) {
 }
 
 function askHistory(s, term) {
-  return postJSON("registrationHistory/fetchRegistrationHistory",
-    { term: term, xyz: s.xyz }).then(function (j) {
+  // Alone on the lane: see laneRun in 20-api.js.
+  return laneRun(true, function () {
+    return postJSON("registrationHistory/fetchRegistrationHistory", { term: term, xyz: s.xyz });
+  }).then(function (j) {
     /* Checked against both the UIN and the name. The check used to read
      * bannerId alone, and skip itself when that was missing, so an answer
      * that named its student only by name was never checked at all. */

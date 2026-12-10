@@ -149,6 +149,49 @@ function postJSON(family, body) {
   });
 }
 
+/* One student at a time, for registration history.
+ *
+ * Banner keeps a current student in the login session; its own registration
+ * history page has no student in its address and reads it from there. Asked
+ * about several students at once, it answered one with another's record,
+ * often a classmate's, and asking again failed the same way while photos and
+ * other records were still loading. So a history request waits until nothing
+ * else about a student is in flight, and nothing about a student starts until
+ * it is answered. The rest (photos, contact cards, curriculum, student search)
+ * still run side by side with each other, as before.
+ *
+ * First come, first served: a request waiting its turn is not overtaken, so a
+ * stream of photos cannot hold a history request off indefinitely. A job must
+ * not wait on the lane itself, or it would wait for its own turn. */
+var lane = { shared: 0, alone: false, queue: [] };
+
+function laneRun(alone, job) {
+  return new Promise(function (res, rej) {
+    lane.queue.push({ alone: alone, job: job, res: res, rej: rej });
+    lanePump();
+  });
+}
+
+function lanePump() {
+  while (lane.queue.length && !lane.alone) {
+    var next = lane.queue[0];
+    if (next.alone && lane.shared) return;
+    lane.queue.shift();
+    if (next.alone) lane.alone = true; else lane.shared++;
+    (function (t) {
+      var p;
+      try { p = Promise.resolve(t.job()); } catch (e) { p = Promise.reject(e); }
+      p.then(t.res, t.rej).then(function () {
+        if (t.alone) lane.alone = false; else lane.shared--;
+        lanePump();
+      });
+    })(next);
+  }
+}
+
+// A request about one student, which may share the lane with others like it.
+function aboutStudent(job) { return laneRun(false, job); }
+
 function findToken() {
   var sels = ['meta[name="synchronizerToken"]', 'meta[name="_csrf"]', 'meta[name="csrf-token"]',
               'input[name="synchronizerToken"]', 'input[name="_csrf"]'];
