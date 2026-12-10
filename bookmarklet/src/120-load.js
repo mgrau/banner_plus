@@ -29,7 +29,8 @@ function setStudents(list, label, source, emptyMessage) {
   S.everyone = S.students = list; S.sel = {}; S.focus = null; S.source = source;
   // A filter is a question about the view it was asked of; a new view starts
   // with everyone shown.
-  S.filter = {}; filterOpen = null;
+  S.filter = {}; filterOpen = null; filterShown = false; filterQuery = {};
+  selAnchor = null;
   S.source.label = label;
   setRightOpen(false);
   renderSide(); renderMain();

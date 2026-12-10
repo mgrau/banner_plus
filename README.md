@@ -24,14 +24,16 @@ next summer's. Terms are filtered to Spring/Summer/Fall, because Banner lists
 every eight-week session and medical-school term it knows about and buries the
 three you teach in.
 
-**Rosters as a grid of faces.** Click one for detail; tick the corner to select.
+**Rosters as a grid of faces.** Click one for detail; tick the corner to select,
+or shift-click to select everyone between it and the last one you touched.
 Or switch to a table — sortable, with resizable columns — when you are reading
 rather than recognising.
 Shift-click more classes or groups in the sidebar to see them as one roster,
 each student once, with the table saying which of them each came from.
-Filter any of these by the academic year a student matriculated (Fall 2024
+Under **Filter**, narrow any of these by the academic year a student matriculated (Fall 2024
 through Summer 2025 is 2024–25), by the season they were admitted in, or by
-the courses they are registered for this term. Print, Scheduling and New
+the courses they are registered for this term, with a search box: type
+"PHY" for the PHYS courses and tick them all at once. Print, Scheduling and New
 group then act on whoever the filters show.
 
 **A student pane**: photograph, major, college, standing, admit term, the
