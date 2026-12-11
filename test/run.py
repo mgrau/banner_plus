@@ -424,7 +424,7 @@ CHECKS = [
       click(byText("button", "Columns", main()));
       const row = (key) => main().querySelector('[data-bc-col="' + key + '"]');
       await waitFor("the columns menu", () => row("uin"));
-      drag(row("uin"), row("standing"), "after");
+      drag(row("uin"), row("year"), "after");
       await waitFor("UIN last", () => heads()[heads().length - 1] === "UIN");
 
       // The menu stays open through a move, so the next one is a drag away.
@@ -527,6 +527,75 @@ CHECKS = [
       click(sectionRows().filter((r) => /PHYS 226/.test(text(r)))[0]);
       await waitFor("PHYS 226 unfiltered", () => $$("img", main()).length === 2 &&
         !/ of /.test(text(main()).slice(0, 80)), 9000);
+      return true;
+    """),
+
+    ("semesters here count three to a year from the admit term, summers included", r"""
+      await booted();
+      // Admitted Fall 2025: that fall, the spring, the summer, then the next fall.
+      const got = ["202510", "202520", "202530", "202610", "202620"]
+        .map((t) => semestersHere("Fall 2025", t)).join(",");
+      if (got !== "0,1,2,3,4") return "semesters: " + got;
+      const years = [0, 2, 3, 5, 6, 11, 12].map(yearHere).join(",");
+      if (years !== "1,1,2,2,3,4,5") return "years: " + years;
+      // A summer admit, and a part-of-term, which lands on its season.
+      if (semestersHere("Summer 2024", "202610") !== 7) return "summer admit: " + semestersHere("Summer 2024", "202610");
+      if (semestersHere("Fall 2025", "202617") !== 3) return "part-of-term: " + semestersHere("Fall 2025", "202617");
+      // Nothing to count from, or admitted after the term shown.
+      if (semestersHere("", "202610") !== null) return "no admit term should be unknown";
+      if (semestersHere("Fall 2027", "202610") !== null) return "a later admit term should be unknown";
+      if (yearHere(null) !== null) return "an unknown count has no year";
+      if ([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal).join(",") !== "1st,2nd,3rd,4th,11th,12th,13th,21st,22nd")
+        return "ordinals: " + [1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal).join(",");
+      return true;
+    """),
+
+    ("the table says how long each student has been here, and it filters by year", r"""
+      await openFall101();
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      const heads = () => $$("th", main()).map((h) => text(h).replace(/[▲▼]\s*$/, "").trim());
+      const col = (name) => {
+        const i = heads().indexOf(name);
+        if (i < 0) throw new Error("no " + name + " column: " + heads().join("|"));
+        return $$("tr", main()).slice(1).map((r) => text(r.children[2].querySelector("b")) + " " + text(r.children[i])).join("|");
+      };
+      // Fall 2026: Jane came in Fall 2024, John in Summer 2024, Mary-Jo in Spring 2025.
+      if (col("Semesters") !== "Jane A Doe 6|Mary-Jo O'Brien 5|John Smith 7") return "semesters: " + col("Semesters");
+      if (col("Year") !== "Jane A Doe 3rd|Mary-Jo O'Brien 2nd|John Smith 3rd") return "years: " + col("Year");
+      // The heading says what is counted, since Standing sits two columns away.
+      const th = byText("th", "Semesters", main());
+      if (!/Fall 2026/.test(th.title) || !/summers/.test(th.title)) return "heading tooltip: " + th.title;
+      click(th);
+      await waitFor("sorted by semesters", () => byText("th", "Semesters ▲", main()));
+      if (col("Semesters") !== "Mary-Jo O'Brien 5|Jane A Doe 6|John Smith 7") return "sorted: " + col("Semesters");
+
+      // The filter names the same years, fewest first.
+      click(byText("button", "Filter", main()));
+      const chip = await waitFor("the Year here filter", () => containing("button", "Year here", main())[0]);
+      click(chip);
+      const rows = await waitFor("its menu", () => {
+        const r = $$("label", main()).filter((l) => l.querySelector('input[type="checkbox"]') && / year/.test(text(l)));
+        return r.length ? r : null;
+      });
+      if (rows.map(text).join(" | ") !== "2nd year1 | 3rd year2") return "year menu: " + rows.map(text).join(" | ");
+      click(rows[0].querySelector("input"));
+      await waitFor("the second-years", () => /1 of 3 students/.test(text(main())));
+      if (col("Year") !== "Mary-Jo O'Brien 2nd") return "filtered: " + col("Year");
+      click(byText("button", "Clear filters", main()));
+      await waitFor("everyone back", () => $$("tr", main()).length === 4);
+
+      // The student pane says it in words.
+      click($$("tr", main()).filter((r) => /Jane/.test(text(r)))[0]);
+      await waitFor("Jane's pane", () => /Here: 3rd year, 6 semesters before this one/.test(text(rightPane())));
+
+      // It follows the term shown: by Spring 2027 Jane has been here one more.
+      const sel = app().querySelector("select");
+      sel.value = "202620";
+      sel.dispatchEvent(new Event("change"));
+      await waitFor("the spring roster", () => $$("tr", main()).length === 3 &&
+        /Spring 2027/.test(byText("th", "Semesters ▲", main()).title), 9000);
+      if (col("Semesters") !== "Linh Nguyen 4|Jane A Doe 7") return "spring: " + col("Semesters");
       return true;
     """),
 
@@ -2189,7 +2258,8 @@ INTERNAL = {"a term is current until a few days after its exams",
             "the pathway report lists off track first and complete last",
             "a pathway can be limited to majors, and an any-time course is never late",
             "a name that a spreadsheet would run as a formula is exported as text",
-            "a class list is read whatever its headings, order and separator"}
+            "a class list is read whatever its headings, order and separator",
+            "semesters here count three to a year from the admit term, summers included"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -2245,7 +2315,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, ordinal };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -2344,7 +2414,8 @@ def main() -> int:
                 script = ("const {S, el, hydrate, curTerm, currentTerm, photoRosterDoc, "
                           "freeTimeDoc, plannerLink, parsePathways, pathwayStatus, "
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
-                          "classListCSV, classListFileName, parseClassList, uinWidth, padUINs} = window.__bp;\n") + script
+                          "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
+                          "semestersHere, yearHere, ordinal} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student
