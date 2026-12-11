@@ -319,9 +319,9 @@ document.addEventListener("keydown", function (ev) {
   renderMain();
 });
 
-/* The two printouts are icons, with their names as the tooltip and the
- * aria-label. Spelled out, the toolbar ran to two lines beside a narrowed
- * pane, and the sheets they make are things you reach for, not read for. */
+/* The printouts and the export are icons, with their names as the tooltip
+ * and the aria-label. Spelled out, the toolbar ran to two lines beside a
+ * narrowed pane, and what they make are things you reach for, not read for. */
 function iconButton(paths, label, title) {
   var b = btn("");
   b.setAttribute("aria-label", label);
@@ -586,11 +586,14 @@ function renderMain() {
   var sched = withIcon(btn("Scheduling", true), ICONS.calendar); sched.onclick = openScheduling;
   var pr = iconButton(ICONS.print, "Print photo roster");
   pr.onclick = printPhotoRoster;
+  var ex = iconButton(ICONS.download, "Export class list",
+    "Save the selected students (or everyone shown) as a CSV file of UINs and names");
+  ex.onclick = exportClassList;
   // Offering "Select all" and "Print photo roster" for an empty group is a
   // menu of things that cannot happen.
   if (S.students.length) {
     if (S.table) acts.appendChild(columnsButton());
-    [all, none, sched, pr].forEach(function (b) { acts.appendChild(b); });
+    [all, none, sched, pr, ex].forEach(function (b) { acts.appendChild(b); });
     if (pathways().length) {
       var rep = iconButton(ICONS.report, "Pathway report",
         "Where the selected students (or everyone shown) stand on each pathway, to print or save as PDF");

@@ -60,11 +60,42 @@ function searchByName(query, term) {
   }).catch(function () { return []; });
 }
 
+/* A token with no digit in it is not an ID. An exported class list (below)
+ * pasted back whole, heading and names included, would otherwise make a
+ * member of every word in it. */
 function parseUINs(raw) {
   var seen = {}, out = [];
   String(raw || "").split(/[\s,;]+/).forEach(function (u) {
-    u = u.trim();
-    if (u && !seen[u]) { seen[u] = 1; out.push(u); }
+    u = u.replace(/^["']+|["']+$/g, "");
+    if (u && /\d/.test(u) && !seen[u]) { seen[u] = 1; out.push(u); }
   });
   return out;
+}
+
+/* A class list as a file: the UIN and name of each student, which is all a
+ * group is, so the list goes back into a group through the paste box, in
+ * this browser or a colleague's. UIN first, so copying that column out of a
+ * spreadsheet copies the group.
+ *
+ * CSV because a spreadsheet opens it, and because the .gitignore keeps *.csv
+ * out of the repository. A name is the one field somebody else typed, and a
+ * spreadsheet runs a cell that starts with =, +, - or @ as a formula, so one
+ * that does is written with an apostrophe in front, which makes it text. */
+function csvField(v) {
+  v = String(v == null ? "" : v);
+  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+function classListCSV(students) {
+  return ["UIN,Name"].concat(students.map(function (s) {
+    var name = String(s.name || "");
+    if (/^[=+\-@\t\r]/.test(name)) name = "'" + name;
+    return csvField(s.uin) + "," + csvField(name);
+  })).join("\r\n") + "\r\n";
+}
+
+/* "PHYS 101-1 Fall 2026.csv". A group has no term of its own, so it is named
+ * for the group alone. Characters a file system refuses become a dash. */
+function classListFileName(label, termLabel, kind) {
+  var name = String(label || "Class list") + (kind === "group" || !termLabel ? "" : " " + termLabel);
+  return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 120) + ".csv";
 }
