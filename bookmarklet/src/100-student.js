@@ -365,8 +365,13 @@ function focusStudent(s) {
   top.appendChild(el("img", { src: s.photo || SILHOUETTE, style: {
     width: "78px", height: "78px", objectFit: "cover", borderRadius: "7px", border: "1px solid #d8dde5" } }));
   var facts = el("div", { style: { fontSize: "12px", lineHeight: "1.6", minWidth: "0" } });
+  var here = semestersHere(s.admit, curTerm());
   [["UIN", s.uin], ["Major", (s.majors || []).join(" / ")], ["College", s.college],
-   ["Standing", s.standing], ["Admitted", s.admit], ["Email", s.email]]
+   ["Standing", s.standing], ["Admitted", s.admit],
+   // The table's Semesters and Year columns, in words.
+   ["Here", here == null ? "" : ordinal(yearHere(here)) + " year, " +
+     (here ? here + " semester" + (here === 1 ? "" : "s") + " before this one" : "first semester")],
+   ["Email", s.email]]
     .forEach(function (kv) {
       if (!kv[1]) return;
       var r = el("div");

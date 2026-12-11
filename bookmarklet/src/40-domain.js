@@ -151,6 +151,46 @@ function admitTerm(admit) {
   return t ? t.season + " " + t.year : null;
 }
 
+/* The season and year a term code stands for. The first four digits are the
+ * academic year and the fifth the season, 1 Fall, 2 Spring, 3 Summer, so
+ * 202620 is Spring 2027 (ENDPOINTS.md). A part-of-term such as 202617 lands
+ * on its season. */
+function termOfCode(code) {
+  var m = /^(\d{4})([123])/.exec(String(code || ""));
+  if (!m) return null;
+  return m[2] === "1" ? { season: "Fall", year: +m[1] }
+    : { season: m[2] === "2" ? "Spring" : "Summer", year: +m[1] + 1 };
+}
+
+/* How long a student has been here: the terms between the one they were
+ * admitted in and the one shown, summers counted, so three to a year.
+ * Admitted in Fall 2025, that is 0 in that fall, 2 in the summer after it
+ * and 3 the next fall. Under three is a first year, under six a second.
+ *
+ * Counted on the calendar from the admit term, not from the terms a student
+ * registered in: most skip the summer, and a count of registrations would
+ * leave them a term short of their year, every year. The admit term is on
+ * every roster row too, so this needs no registration history. It is the
+ * admit term of the curriculum Banner reports for the student now.
+ *
+ * Null where either term is unknown, or the student was admitted after the
+ * term shown. */
+var TERMS_A_YEAR = 3;
+function termNumber(t) { return t.year * TERMS_A_YEAR + FILTER_SEASONS[t.season]; }
+function semestersHere(admit, termCode) {
+  var a = parseTerm(admit), t = termOfCode(termCode);
+  if (!a || !t) return null;
+  var n = termNumber(t) - termNumber(a);
+  return n < 0 ? null : n;
+}
+function yearHere(semesters) {
+  return semesters == null ? null : Math.floor(semesters / TERMS_A_YEAR) + 1;
+}
+function ordinal(n) {
+  var t = n % 100;
+  return n + (t > 10 && t < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+}
+
 /* history: the field needs each student's registration history, which a
  * roster does not carry; the view fetches it the first time it is asked. */
 var FILTER_FIELDS = [
@@ -178,6 +218,16 @@ var FILTER_FIELDS = [
       var x = parseTerm(a), y = parseTerm(b);
       return y.year - x.year || FILTER_SEASONS[y.season] - FILTER_SEASONS[x.season];
     } },
+  /* First years, second years: how faculty name a cohort, where Matriculated
+   * names it by the calendar. It moves with the term shown. */
+  { key: "here", label: "Year here",
+    hint: "Counted from the admit term to the term shown, three terms to a " +
+          "year with the summer: under 3 terms here is 1st year, under 6 is 2nd.",
+    values: function (s, termCode) {
+      var y = yearHere(semestersHere(s.admit, termCode));
+      return [y ? ordinal(y) + " year" : UNKNOWN];
+    },
+    order: function (a, b) { return parseInt(a, 10) - parseInt(b, 10); } },
   /* Withdrawals count. A W or WF is still a registration in that class, and
    * who withdrew is often the reason for asking: leaving them out made a
    * student who withdrew look as though they had never enrolled. */

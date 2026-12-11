@@ -726,7 +726,8 @@ function saveColW() {
   try { localStorage.setItem(COLW_KEY, JSON.stringify(colW)); } catch (e) {}
 }
 
-var COLW_DEFAULT = { name: 190, uin: 92, majors: 210, standing: 95, admit: 100, email: 190, from: 200 };
+var COLW_DEFAULT = { name: 190, uin: 92, majors: 210, standing: 95, admit: 100, semesters: 92,
+                     year: 62, email: 190, from: 200 };
 var SEL_W = 30, PIC_W = 38;        // the two fixed leading columns
 
 // A pathway column carries a sentence, so it starts wide.
@@ -794,13 +795,36 @@ function byAdmit(a, b) {
 
 /* Every column the table can show, hidden or not: the table draws the shown
  * ones, and the Columns menu lists them all. */
+// Fewest terms here first, and whoever has no admit term on record last.
+function byHere(a, b) {
+  var x = semestersHere(a.admit, curTerm()), y = semestersHere(b.admit, curTerm());
+  if (x == null || y == null) return (x == null ? 1 : 0) - (y == null ? 1 : 0);
+  return x - y;
+}
+
 function tableColumns() {
+  var term = curTerm();
   var COLS = [
     { key: "name", label: "Name", get: function (s) { return s.name; }, cmp: byName },
     { key: "uin", label: "UIN", get: function (s) { return s.uin; } },
     { key: "majors", label: "Major", get: function (s) { return (s.majors || []).join(" / "); } },
     { key: "standing", label: "Standing", get: function (s) { return s.standing || ""; } },
     { key: "admit", label: "Admitted", get: function (s) { return s.admit || ""; }, cmp: byAdmit },
+    /* How long they have been here by the term shown: see semestersHere.
+     * Standing is Banner's count of credits, which transfer credit moves;
+     * these two are the calendar's. */
+    { key: "semesters", label: "Semesters", cmp: byHere,
+      hint: "Terms here before " + curLabel() + ", from the admit term, summers counted",
+      get: function (s) {
+        var n = semestersHere(s.admit, term);
+        return n == null ? "" : String(n);
+      } },
+    { key: "year", label: "Year", cmp: byHere,
+      hint: "Year here in " + curLabel() + ": under 3 terms is 1st, under 6 is 2nd",
+      get: function (s) {
+        var y = yearHere(semestersHere(s.admit, term));
+        return y ? ordinal(y) : "";
+      } },
     { key: "email", label: "Email", get: function (s) { return s.email || ""; } }
   ];
   // In a view of several, which of them each student came from. The overlap
@@ -811,7 +835,6 @@ function tableColumns() {
    * not carry, so the table asks for them: somebody who has defined a pathway
    * and is reading a table wants that column filled, not a click to fill it.
    * The photo grid does not ask, and nor does a table with the column hidden. */
-  var term = curTerm();
   pathways().forEach(function (pw) {
     var memo = {};
     function result(s) {
@@ -891,7 +914,7 @@ function studentTable() {
   hr.appendChild(el("th", { style: { background: "#f4f6fa", borderBottom: "1px solid #d8dde5" } }));
   hr.appendChild(el("th", { style: { background: "#f4f6fa", borderBottom: "1px solid #d8dde5" } }));
   COLS.forEach(function (c, i) {
-    var th = el("th", { title: c.label,
+    var th = el("th", { title: c.hint || c.label,
       text: c.label + (tableSort.col === c.key ? (tableSort.dir > 0 ? " ▲" : " ▼") : ""),
       style: { textAlign: "left", padding: "7px 8px", background: "#f4f6fa", cursor: "pointer",
                borderBottom: "1px solid #d8dde5", fontWeight: "600", color: "#41556f",
