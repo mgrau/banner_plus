@@ -395,6 +395,30 @@ function coursesTaken(students) {
   });
 }
 
+/* How many students have been here how long, for a chart: a bar for every
+ * year, or every semester, from the least anybody has to the most, the empty
+ * ones between included, because a missing cohort is part of the picture.
+ * By semester the run is padded out to whole years, so the bars can be
+ * bracketed three at a time. unknown is whoever has no count: see
+ * semestersHere. */
+function hereTally(students, termCode, byYear) {
+  var at = {}, lo = Infinity, hi = -Infinity, unknown = [], bars = [];
+  students.forEach(function (s) {
+    var n = semestersHere(s.admit, termCode);
+    if (n == null) { unknown.push(s); return; }
+    var v = byYear ? yearHere(n) : n;
+    (at[v] = at[v] || []).push(s);
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+  });
+  if (!byYear && hi >= lo) {
+    lo -= lo % TERMS_A_YEAR;
+    hi += TERMS_A_YEAR - 1 - hi % TERMS_A_YEAR;
+  }
+  for (var v = lo; v <= hi; v++) bars.push({ value: v, students: at[v] || [] });
+  return { bars: bars, unknown: unknown };
+}
+
 // An axis top for a count: the count itself while small, then a round number.
 function niceMax(n) {
   if (n <= 10) return Math.max(1, n);
