@@ -136,7 +136,6 @@ function loadFilterHistories() {
   });
   if (!need.length || filterLoading) return;
   need.forEach(function (s) { s.historyAsked = true; });
-  var mine = S.everyone;
   filterLoading = { d: 0, t: need.length };
   taskBegin("Loading registrations… 0/" + need.length);
   hydrate(need, curTerm(), function (d, t) {
@@ -145,7 +144,10 @@ function loadFilterHistories() {
   }).then(function () {
     filterLoading = null;
     idle(need.length + " registration" + (need.length === 1 ? "" : "s") + " loaded");
-    if (S.everyone === mine) renderMain();
+    /* Drawn again even if another class has been opened since. Its table or
+     * its charts asked for registrations while this was busy, were turned
+     * away, and nothing else would ask for them again. */
+    renderMain();
   });
 }
 
@@ -205,7 +207,25 @@ function squash(t) { return String(t || "").toLowerCase().replace(/\s+/g, ""); }
 var menuKeep = null;        // {key, node} for the redraw a tick causes
 
 function filterMenu(f) {
-  if (menuKeep && menuKeep.key === f.key) {
+  return tickMenu({
+    key: f.key, hint: f.hint, search: f.history, empty: "Nothing to filter by",
+    loading: f.history && filterLoading
+      ? "Loading registrations… " + filterLoading.d + "/" + filterLoading.t : "",
+    options: function () { return filterOptions(S.everyone, f, curTerm()); },
+    picked: function () { return S.filter[f.key] || {}; },
+    tick: function (values, on) {
+      var picked = S.filter[f.key] = S.filter[f.key] || {};
+      values.forEach(function (v) { if (on) picked[v] = true; else delete picked[v]; });
+    }
+  });
+}
+
+/* The menu itself: a searchable list of values to tick, each with a count.
+ * The filters use it, and so does the charts' list of courses (95-charts).
+ * m.options() is the list, m.picked() what is ticked, and m.tick(values, on)
+ * records a change; the menu does the redrawing. */
+function tickMenu(m) {
+  if (menuKeep && menuKeep.key === m.key) {
     var kept = menuKeep.node;
     menuKeep = null;
     return kept;
@@ -215,31 +235,30 @@ function filterMenu(f) {
     background: "#fff", border: "1px solid #c7d0dd", borderRadius: "8px",
     boxShadow: "0 8px 24px rgba(15,18,25,.16)", padding: "4px 0",
     minWidth: "200px", maxHeight: "320px", display: "flex", flexDirection: "column" } });
-  if (f.history && filterLoading) {
-    menu.appendChild(el("div", {
-      text: "Loading registrations… " + filterLoading.d + "/" + filterLoading.t,
+  if (m.loading) {
+    menu.appendChild(el("div", { text: m.loading,
       style: { padding: "8px 12px", color: "#6b7280" } }));
     return menu;
   }
-  var opts = filterOptions(S.everyone, f, curTerm());
+  var opts = m.options();
   if (!opts.length) {
-    menu.appendChild(el("div", { text: "Nothing to filter by",
+    menu.appendChild(el("div", { text: m.empty,
       style: { padding: "8px 12px", color: "#9aa1ab" } }));
     return menu;
   }
 
-  if (f.hint)
-    menu.appendChild(el("div", { text: f.hint, style: {
+  if (m.hint)
+    menu.appendChild(el("div", { text: m.hint, style: {
       padding: "6px 12px 4px", color: "#6b7280", fontSize: "11px", lineHeight: "1.4",
       maxWidth: "240px", whiteSpace: "normal", flex: "0 0 auto" } }));
 
   var search = null;
-  if (f.history || opts.length > SEARCH_OVER) {
+  if (m.search || opts.length > SEARCH_OVER) {
     search = el("input", { type: "search", placeholder: "Type to narrow…", style: {
       margin: "4px 8px 6px", padding: "5px 8px", borderRadius: "6px",
       border: "1px solid #c7d0dd", font: "inherit", fontSize: "12px", flex: "0 0 auto" } });
-    search.value = filterQuery[f.key] || "";
-    search.oninput = function () { filterQuery[f.key] = search.value; drawList(); };
+    search.value = filterQuery[m.key] || "";
+    search.oninput = function () { filterQuery[m.key] = search.value; drawList(); };
     menu.appendChild(search);
     // Typing is the point of the box, so it has the keyboard when the menu
     // opens. A tick keeps the menu rather than drawing it again; see menuKeep.
@@ -253,11 +272,10 @@ function filterMenu(f) {
   menu.appendChild(list);
 
   function tick(values, on) {
-    var m = S.filter[f.key] = S.filter[f.key] || {};
-    values.forEach(function (v) { if (on) m[v] = true; else delete m[v]; });
+    m.tick(values, on);
     var y = list.scrollTop, py = main.scrollTop;
     var typing = search && document.activeElement === search;
-    menuKeep = { key: f.key, node: menu };
+    menuKeep = { key: m.key, node: menu };
     renderMain();
     menuKeep = null;
     drawList();                // the boxes and the Tick all label
@@ -269,7 +287,7 @@ function filterMenu(f) {
   function drawList() {
     list.innerHTML = "";
     var q = squash(search ? search.value : "");
-    var picked = S.filter[f.key] || {};
+    var picked = m.picked();
     var shown = opts.filter(function (o) { return !q || squash(o.value).indexOf(q) > -1; });
     if (!shown.length) {
       list.appendChild(el("div", { text: "No match",
@@ -515,6 +533,7 @@ document.addEventListener("keydown", function (ev) {
 });
 
 function renderMain() {
+  hideChartTip();
   main.innerHTML = "";
   if (!S.source) {
     main.appendChild(el("div", { text: "Pick a class or a group on the left. " +
@@ -542,13 +561,15 @@ function renderMain() {
   var acts = el("div", { style: { marginLeft: "auto", display: "flex", gap: "6px",
     flexWrap: "wrap", alignItems: "center" } });
 
-  // A segmented toggle rather than a checkbox: two named views, one visibly
+  // A segmented toggle rather than a checkbox: named views, one visibly
   // current. "table ☐" left you working out what unchecking would give you.
   var seg = el("div", { style: {
     display: "flex", border: "1px solid #c7d0dd", borderRadius: "7px",
     overflow: "hidden", marginRight: "4px" } });
-  [["Photos", false, ICONS.photos], ["Table", true, ICONS.table]].forEach(function (o, i) {
-    var on = S.table === o[1];
+  var view = S.charts ? "charts" : S.table ? "table" : "photos";
+  [["Photos", "photos", ICONS.photos], ["Table", "table", ICONS.table],
+   ["Charts", "charts", ICONS.chart]].forEach(function (o, i) {
+    var on = view === o[1];
     var b = el("button", { text: o[0], style: {
       padding: "5px 12px", border: "0", cursor: "pointer", font: "inherit", fontSize: "12px",
       background: on ? "#2a78d6" : "#fff", color: on ? "#fff" : "#41556f",
@@ -556,8 +577,11 @@ function renderMain() {
       borderLeft: i ? "1px solid " + (on ? "#2a78d6" : "#c7d0dd") : "0" } });
     withIcon(b, o[2]);
     b.onclick = function () {
-      if (S.table === o[1]) return;
-      S.table = o[1]; colsOpen = false; saveView(); renderMain();
+      if (on) return;
+      // Leaving the charts goes back to whichever roster was up before them.
+      S.charts = o[1] === "charts";
+      if (!S.charts) S.table = o[1] === "table";
+      colsOpen = false; saveView(); renderMain();
     };
     seg.appendChild(b);
   });
@@ -592,7 +616,7 @@ function renderMain() {
   // Offering "Select all" and "Print photo roster" for an empty group is a
   // menu of things that cannot happen.
   if (S.students.length) {
-    if (S.table) acts.appendChild(columnsButton());
+    if (S.table && !S.charts) acts.appendChild(columnsButton());
     [all, none, sched, pr, ex].forEach(function (b) { acts.appendChild(b); });
     if (pathways().length) {
       var rep = iconButton(ICONS.report, "Pathway report",
@@ -620,7 +644,13 @@ function renderMain() {
     return;
   }
 
-  if (S.table) { main.appendChild(studentTable()); return; }
+  if (S.charts && S.students.length) {
+    shownOrder = S.students.slice();
+    main.appendChild(chartsView());
+    chartsShown();
+    return;
+  }
+  if (S.table && !S.charts) { main.appendChild(studentTable()); return; }
 
   if (!S.students.length) {
     var hint = el("div", { style: { color: "#6b7280", padding: "24px 4px", maxWidth: "34rem" } });
@@ -692,7 +722,11 @@ function renderMain() {
 
 /* A table beats a wall of faces when you are reading rather than recognising —
  * scanning majors, checking who is a senior, pulling an email. Columns sort on
- * click, since that is the only thing a table offers that the grid cannot. */
+ * click, since that is the only thing a table offers that the grid cannot.
+ *
+ * Photos or table is remembered. Charts is not: they need every student's
+ * registration history, and a console that opened on them would fetch eighty
+ * records to show a class nobody had asked a question about yet. */
 var VIEW_KEY = "banner_console_view";
 function saveView() {
   try { localStorage.setItem(VIEW_KEY, S.table ? "table" : "photos"); } catch (e) {}

@@ -299,3 +299,105 @@ function passesFilters(s, filter, termCode) {
     return f.exclude ? !has : has;
   });
 }
+
+/* ---- Grades and enrolment, by course and semester --------------------------
+ *
+ * For the charts: every registration a set of students has in a few
+ * courses, counted by course and by semester. It reads only registration
+ * histories, so it works for any set of students, and it knows nothing about
+ * anybody outside the set: "enrolment" here is how many of the students shown
+ * took the course, not how many seats it filled.
+ */
+
+/* The bars of a grade histogram, in the order drawn. Plus and minus fold
+ * into the letter. W is every withdrawal, WF with it, as isWithdrawn has it.
+ * Other is a grade off the A to F scale: a pass, an incomplete, an audit. */
+var GRADE_BARS = ["A", "B", "C", "D", "F", "W", "Other"];
+
+// Which bar a registration belongs in, or null while it has no grade.
+function gradeBar(c) {
+  if (isWithdrawn(c)) return "W";
+  var g = String(c.final || "").trim().toUpperCase();
+  if (!g) return null;
+  return g in POINTS ? g.charAt(0) : "Other";
+}
+
+/* The semester a registration counts under. An eight-week session is a
+ * part of its semester and is counted with it; a term whose code says
+ * nothing about its season stands on its own, under Banner's name for it. */
+function semesterOf(c) {
+  var t = termOfCode(c.termCode);
+  if (!t) return { key: String(c.termCode || c.term || ""), label: c.term || String(c.termCode || "") };
+  return { key: String(c.termCode).slice(0, 5) + "0", label: t.season + " " + t.year };
+}
+
+/* A student who changed sections has two rows for one course in one
+ * semester. They took it once, so one row counts: a grade over no grade yet,
+ * and either over a withdrawal. */
+function registrationRank(c) {
+  var b = gradeBar(c);
+  return b === "W" ? 0 : b ? 2 : 1;
+}
+
+function tallyCell() { return { n: 0, students: [], bars: {}, pending: [], points: 0, graded: 0 }; }
+function tallyAdd(cell, s, c) {
+  var b = gradeBar(c), g = String(c.final || "").trim().toUpperCase();
+  cell.n++;
+  cell.students.push(s);
+  if (!b) { cell.pending.push(s); return; }
+  (cell.bars[b] = cell.bars[b] || []).push({ s: s, grade: g || "W" });
+  if (g in POINTS) { cell.points += POINTS[g]; cell.graded++; }
+}
+
+/* {semesters: [{key, label}], courses: [{course, title, cells, all}]}.
+ * Semesters run oldest first and include only those somebody registered in.
+ * A course nobody in the set has registered for is left out. A cell is
+ * {n, students, bars: {A: [{s, grade}]…}, pending, points, graded}: points
+ * over graded is the mean grade, on the letters gpaOf counts. */
+function courseTally(students, courses) {
+  var want = {}, best = {}, titles = {};
+  courses.forEach(function (k) { want[k] = 1; });
+  students.forEach(function (s) {
+    (s.history || []).forEach(function (c) {
+      if (!want[c.course]) return;
+      // From any row, not only the ones kept: the row that carries the
+      // title may be the one a later row replaces.
+      if (c.title && !titles[c.course]) titles[c.course] = c.title;
+      var sem = semesterOf(c), k = c.course + "\n" + sem.key + "\n" + s.key;
+      if (!best[k] || registrationRank(c) > registrationRank(best[k].c))
+        best[k] = { s: s, c: c, sem: sem };
+    });
+  });
+  var sems = {}, byCourse = {};
+  Object.keys(best).forEach(function (k) {
+    var r = best[k], row = byCourse[r.c.course];
+    if (!row) row = byCourse[r.c.course] = { course: r.c.course, title: titles[r.c.course] || "",
+                                             cells: {}, all: tallyCell() };
+    sems[r.sem.key] = r.sem.label;
+    tallyAdd(row.cells[r.sem.key] = row.cells[r.sem.key] || tallyCell(), r.s, r.c);
+    tallyAdd(row.all, r.s, r.c);
+  });
+  return {
+    semesters: Object.keys(sems).sort(function (a, b) {
+      return isFinite(a) && isFinite(b) ? a - b : a.localeCompare(b);
+    }).map(function (k) { return { key: k, label: sems[k] }; }),
+    courses: courses.filter(function (k) { return byCourse[k]; })
+      .map(function (k) { return byCourse[k]; })
+  };
+}
+
+/* Every course the students have registered for, with how many of them have:
+ * what there is to chart. The "never registered for" filter already lists
+ * exactly this, so it is read off that. */
+function coursesTaken(students) {
+  return filterOptions(students, filterField("never")).filter(function (o) {
+    return FILTER_TAIL.indexOf(o.value) < 0;
+  });
+}
+
+// An axis top for a count: the count itself while small, then a round number.
+function niceMax(n) {
+  if (n <= 10) return Math.max(1, n);
+  var step = Math.pow(10, Math.floor(Math.log(n) / Math.LN10)) / 2;
+  return Math.ceil(n / step) * step;
+}

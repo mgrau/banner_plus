@@ -24,7 +24,7 @@ var S = {
   // Under "All terms" the sidebar mixes terms, so every data call follows the
   // section that was opened rather than whatever the dropdown reads.
   activeTerm: null, activeLabel: "",
-  table: false, hideEmpty: true,
+  table: false, charts: false, hideEmpty: true,
   // Every section the term returned, empty ones included. S.sections is this
   // with the empty ones taken out, so the "Show empty" box can flip without
   // fetching the term again.
@@ -84,7 +84,8 @@ var ICONS = {
     '<rect x="7" y="14" width="10" height="7"/><circle cx="17.5" cy="12" r=".6" fill="currentColor"/>',
   report: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.5h6V4"/>' +
   '<path d="M8.5 10l1.5 1.5 2.5-2.5M8.5 16l1.5 1.5 2.5-2.5M14.5 10.5h2M14.5 16.5h2"/>',
-  download: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>'
+  download: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>',
+  chart: '<path d="M4 20h16M7 20v-6M12 20V6M17 20v-9"/>'
 };
 
 function svgIcon(paths, size) {
