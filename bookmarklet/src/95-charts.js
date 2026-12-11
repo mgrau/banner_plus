@@ -36,6 +36,13 @@ try { chartPicks = JSON.parse(localStorage.getItem(CHARTC_KEY)); } catch (e) { c
 if (!Array.isArray(chartPicks)) chartPicks = null;
 var chartPickOpen = false;
 
+/* The order of the course list: by how many of the students shown took each,
+ * which puts the courses worth charting at the top, or by code, for finding
+ * one by name. Kept, as the picks are. */
+var CHARTSORT_KEY = "banner_console_chartsort";
+var chartPickSort = "n";
+try { if (localStorage.getItem(CHARTSORT_KEY) === "code") chartPickSort = "code"; } catch (e) {}
+
 function saveChartPicks() {
   try {
     if (chartPicks) localStorage.setItem(CHARTC_KEY, JSON.stringify(chartPicks));
@@ -577,6 +584,17 @@ function chartPicker(taken, picks) {
     key: "chart:courses", search: true, empty: "No registrations on record",
     hint: "The number is how many of the students shown have registered for the course, in any term.",
     options: function () { return taken; },
+    sorts: [
+      { key: "n", label: "Most students",
+        cmp: function (a, b) { return b.n - a.n || byCourseCode(a.value, b.value); } },
+      { key: "code", label: "A\u2013Z",
+        cmp: function (a, b) { return byCourseCode(a.value, b.value); } }
+    ],
+    sort: function () { return chartPickSort; },
+    setSort: function (k) {
+      chartPickSort = k;
+      try { localStorage.setItem(CHARTSORT_KEY, k); } catch (e) {}
+    },
     picked: function () {
       var on = {};
       chartCourses(taken).forEach(function (k) { on[k] = true; });

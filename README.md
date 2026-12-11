@@ -133,8 +133,9 @@ semester, twice over. **Enrolment by semester** is how many of these students
 registered for the course each semester, and **Grades by semester** is a small
 histogram of the grades they got, with every semester together at the end of
 the row. It opens on the six courses most of them have taken. **Courses** picks
-others from a searchable list, and the picks are remembered, as course codes
-and nothing else.
+others from a searchable list, sorted by how many of the students shown took
+each or by course code, and the picks are remembered, as course codes and
+nothing else.
 
 Above the two grids, **Time here** counts the students shown by their year
 here, or by the semesters they have behind them: the table's Year and
