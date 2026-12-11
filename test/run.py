@@ -1753,6 +1753,9 @@ CHECKS = [
 
     ("export saves the students shown as a CSV of UINs and names, and a group takes it back", r"""
       await openFall101();
+      // The photo pass ends by writing the status line, which would replace
+      // the "Exported" message if it landed after the export.
+      await waitFor("the photos to finish", () => /^\d+ students/.test(status()), 9000);
       // The download itself is stopped: the check reads what would be saved.
       let blob = null, name = null;
       const make = URL.createObjectURL.bind(URL);
