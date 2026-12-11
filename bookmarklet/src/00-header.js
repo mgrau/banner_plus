@@ -25,7 +25,8 @@
  *   15-channel      the regular build, or hand over to the testing one
  *   20-api          headers, the /ssb prefix resolver, GET and POST
  *   30-banner       one function per endpoint; no DOM
- *   40-domain       categories, GPA arithmetic, the free/busy map
+ *   40-domain       categories, GPA arithmetic, the free/busy map, and the
+ *                   tallies behind the charts
  *   45-pathway      course sequences, and where a student stands on one
  *   50-print        the photo roster and free-time sheets
  *   55-planner      building a semester-planner import link
@@ -36,6 +37,8 @@
  *   75-pathways     the pathway editor, opened from Settings
  *   80-sidebar      sections and groups, and the group editor
  *   90-roster       the middle pane, as photos or as a table
+ *   95-charts       the middle pane as charts: enrolment and grades by
+ *                   course and semester
  *   100-student     the student pane and the transcript grid
  *   105-course      the floating course pane, switched off; the file says why
  *   110-scheduling  shared free time

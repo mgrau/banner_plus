@@ -1031,6 +1031,217 @@ CHECKS = [
       return true;
     """),
 
+    ("charts: enrolment and grades by course and semester, for the students shown", r"""
+      await openFall101();
+      click(byText("button", "Charts", main()));
+      await waitFor("the charts", () => main().querySelector('[data-bc-chart="grades"]'), 15000);
+      const grid = (kind) => main().querySelector('[data-bc-chart="' + kind + '"]');
+      const cell = (kind, course, sem) =>
+        grid(kind).querySelector('tr[data-course="' + course + '"] td[data-sem="' + sem + '"]');
+      const n = (kind, course, sem) => { const c = cell(kind, course, sem); return c ? +c.getAttribute("data-n") : null; };
+      const bar = (course, sem, g) =>
+        +cell("grades", course, sem).querySelector('[data-grade="' + g + '"]').getAttribute("data-n");
+
+      // Oldest semester first, and only the ones somebody registered in.
+      for (const kind of ["enrolment", "grades"]) {
+        const heads = $$("th", grid(kind).rows[0]).map(text).filter(Boolean).join("|");
+        if (heads !== "Summer 2025|Spring 2026|Fall 2026|All semesters") return kind + " headings: " + heads;
+      }
+      // The six most taken, in course order. Seven are on record; PHYS 420,
+      // with one student, is the one left out.
+      const rows = Array.from(grid("grades").rows).slice(1).map((r) => r.getAttribute("data-course")).join("|");
+      if (rows !== "CHEM 121|MATH 211|MATH 212|PHYS 101|PHYS 226|PHYS 232") return "courses: " + rows;
+      if (!containing("button", "Courses: the 6 most taken", main()).length) return "the Courses button: " + text(main()).slice(0, 200);
+
+      // Enrolment counts these three students, withdrawals included.
+      if (n("enrolment", "PHYS 232", "Spring 2026") !== 2) return "PHYS 232 in Spring 2026: " + n("enrolment", "PHYS 232", "Spring 2026");
+      if (n("enrolment", "PHYS 101", "Fall 2026") !== 2) return "PHYS 101 in Fall 2026: " + n("enrolment", "PHYS 101", "Fall 2026");
+      if (n("enrolment", "MATH 212", "Fall 2026") !== 1) return "a withdrawal is not counted as enrolled";
+      if (n("enrolment", "PHYS 232", "Fall 2026") !== null) return "a semester nobody took PHYS 232 in has a bar";
+      if (n("enrolment", "PHYS 232", "All semesters") !== 2) return "PHYS 232 in all: " + n("enrolment", "PHYS 232", "All semesters");
+
+      // Grades: an A and a B; B+ folds into B; W and WF are both withdrawals.
+      if (bar("PHYS 232", "Spring 2026", "A") !== 1 || bar("PHYS 232", "Spring 2026", "B") !== 1 ||
+          bar("PHYS 232", "Spring 2026", "C") !== 0) return "PHYS 232's grades are wrong";
+      if (bar("MATH 211", "Summer 2025", "B") !== 1) return "B+ is not counted under B";
+      if (bar("MATH 212", "Fall 2026", "W") !== 1) return "a W is not under W";
+      if (bar("CHEM 121", "Fall 2026", "W") !== 1) return "a WF is not under W";
+      // A term under way has students and no grades, and says so.
+      if (!/n = 2/.test(text(cell("grades", "PHYS 101", "Fall 2026"))) ||
+          !/no grades yet/.test(text(cell("grades", "PHYS 101", "Fall 2026"))))
+        return "PHYS 101 this term: " + text(cell("grades", "PHYS 101", "Fall 2026"));
+      // The row's scale is given once, at its left.
+      const axis = text(grid("grades").querySelector('tr[data-course="PHYS 232"] th'));
+      if (!/Modern Physics/.test(axis) || !/10$/.test(axis)) return "PHYS 232's label and scale: " + axis;
+
+      // A filter narrows what is counted, like everything else in the pane.
+      click(byText("button", "Filter", main()));
+      click(await waitFor("the major filter", () => containing("button", "Major", main())[0]));
+      const astro = await waitFor("Astrophysics", () =>
+        $$("label", main()).filter((l) => text(l).indexOf("Astrophysics") === 0)[0]);
+      click(astro.querySelector("input"));
+      await waitFor("John alone", () => /1 of 3 students/.test(text(main())));
+      if (n("enrolment", "PHYS 232", "Spring 2026") !== 1) return "the filter did not narrow the chart";
+      if (cell("enrolment", "PHYS 101", "Fall 2026")) return "a course the filtered student never took is still a row";
+
+      // Charts is not the view the console opens on next time.
+      if (localStorage.getItem("banner_console_view") === "charts") return "Charts was remembered as the view";
+      click(byText("button", "Photos", main()));
+      await waitFor("the photo grid", () => $$("img", main()).length === 1);
+      return true;
+    """),
+
+    ("a chart names the students behind a bar, and a click selects them", r"""
+      await openFall101();
+      click(byText("button", "Charts", main()));
+      await waitFor("the charts", () => main().querySelector('[data-bc-chart="grades"]'), 15000);
+      const cell = (kind, course, sem) => main().querySelector(
+        '[data-bc-chart="' + kind + '"] tr[data-course="' + course + '"] td[data-sem="' + sem + '"]');
+      const tip = () => document.querySelector("[data-bc-charttip]");
+      const hover = (n, on) => n.dispatchEvent(new MouseEvent(on ? "mouseenter" : "mouseleave"));
+
+      // Pointing at a cell spells it out: the table behind the picture.
+      const c = cell("grades", "PHYS 232", "Spring 2026");
+      hover(c, true);
+      await waitFor("the tooltip", tip);
+      const said = text(tip());
+      if (!/PHYS 232 · Spring 2026/.test(said)) return "tooltip title: " + said;
+      if (!/2 students registered · mean grade 3\.50/.test(said)) return "tooltip summary: " + said;
+      if (!/A1Jane A Doe/.test(said) || !/B1John Smith/.test(said)) return "tooltip names: " + said;
+      // The same from the keyboard, and for a screen reader without either.
+      if (c.tabIndex !== 0) return "a cell cannot be reached by Tab";
+      if (!/PHYS 232, Spring 2026: 2 students\. A 1, B 1/.test(c.getAttribute("aria-label")))
+        return "label: " + c.getAttribute("aria-label");
+      hover(c, false);
+      if (tip()) return "the tooltip stayed after the pointer left";
+
+      // A plus or minus is shown beside the name, since the bar folded it away.
+      const m = cell("grades", "MATH 211", "Summer 2025");
+      hover(m, true);
+      if (!/Jane A Doe \(B\+\)/.test(text(tip()))) return "the exact grade is not shown: " + text(tip());
+      hover(m, false);
+
+      // A click on a bar selects who is in it.
+      click(c.querySelector('[data-grade="B"]'));
+      await waitFor("one selected", () => /1 selected/.test(text(main())));
+      if (!/Selected 1 student: PHYS 232, Spring 2026, B/.test(status())) return "status: " + status();
+      // On the cell, everyone in it; with shift, added to what is selected.
+      click(cell("enrolment", "PHYS 232", "Spring 2026"));
+      await waitFor("two selected", () => /2 selected/.test(text(main())));
+      shiftClick(cell("grades", "MATH 212", "Fall 2026"));
+      await waitFor("three selected", () => /3 selected/.test(text(main())));
+      click(c.querySelector('[data-grade="A"]'));
+      await waitFor("one again", () => /1 selected/.test(text(main())));
+
+      // The selection is the roster's: the table shows her ticked.
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      const ticked = $$("tr", main()).filter((r) => r.querySelector('input[type="checkbox"]') &&
+        r.querySelector('input[type="checkbox"]').checked).map((r) => text(r.children[2].querySelector("b"))).join("|");
+      if (ticked !== "Jane A Doe") return "ticked in the table: " + ticked;
+      return true;
+    """),
+
+    ("the courses charted are picked from a list, and remembered", r"""
+      await openFall101();
+      click(byText("button", "Charts", main()));
+      await waitFor("the charts", () => main().querySelector('[data-bc-chart="grades"]'), 15000);
+      const rows = () => Array.from(main().querySelector('[data-bc-chart="grades"]').rows).slice(1)
+        .map((r) => r.getAttribute("data-course")).join("|");
+      const item = (code) => $$("label", main()).filter((l) => text(l).indexOf(code) === 0)[0];
+      click(containing("button", "Courses:", main())[0]);
+      await waitFor("the list", () => item("PHYS 420"));
+      // Each course with how many of the students shown have taken it.
+      if (text(item("PHYS 232")) !== "PHYS 2322") return "PHYS 232 in the list: " + text(item("PHYS 232"));
+      if (!item("PHYS 232").querySelector("input").checked || item("PHYS 420").querySelector("input").checked)
+        return "the list does not show what is charted";
+
+      // The first change starts from what is on screen.
+      click(item("PHYS 420").querySelector("input"));
+      await waitFor("PHYS 420 charted", () => /PHYS 420/.test(rows()));
+      click(item("CHEM 121").querySelector("input"));
+      await waitFor("CHEM 121 gone", () => !/CHEM 121/.test(rows()));
+      if (rows() !== "MATH 211|MATH 212|PHYS 101|PHYS 226|PHYS 232|PHYS 420") return "after two ticks: " + rows();
+      if (!item("PHYS 420")) return "the list closed on a tick";
+      if (!containing("button", "Courses: 6 picked", main()).length) return "the button does not count the picks";
+      // Codes only: nothing about a student is kept.
+      const kept = JSON.parse(localStorage.getItem("banner_console_chartcourses"));
+      if (kept.slice().sort().join("|") !== "MATH 211|MATH 212|PHYS 101|PHYS 226|PHYS 232|PHYS 420")
+        return "kept: " + JSON.stringify(kept);
+
+      // Typing narrows the list, and one click unticks everything it shows.
+      const q = main().querySelector('input[type="search"]');
+      q.value = "math";
+      q.dispatchEvent(new Event("input"));
+      const all = await waitFor("Untick all", () => byText("button", "Untick all 2", main()));
+      click(all);
+      await waitFor("the MATH rows gone", () => !/MATH/.test(rows()));
+
+      // A click elsewhere closes it; the picks follow to another class.
+      document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      await waitFor("the list closed", () => !main().querySelector('input[type="search"]'));
+      click(sectionRows().filter((r) => /PHYS 226/.test(text(r)))[0]);
+      await waitFor("PHYS 226's charts", () => /PHYS 226-1/.test(text(main())) &&
+        main().querySelector('[data-bc-chart="grades"]'), 15000);
+      if (rows() !== "PHYS 226|PHYS 232|PHYS 420") return "the picks in another class: " + rows();
+
+      // And one click goes back to the most taken.
+      click(byText("button", "Back to the most taken", main()));
+      await waitFor("the most taken", () => containing("button", "most taken", main()).length);
+      if (localStorage.getItem("banner_console_chartcourses") !== null) return "the picks were not forgotten";
+      if (!/PHYS 226\|PHYS 232\|PHYS 420/.test(rows())) return "PHYS 226's most taken: " + rows();
+      return true;
+    """),
+
+    ("charts asked for while another class is still loading are drawn when it finishes", r"""
+      await openFall101();
+      await fetch("/slow-history?uin=01234567");
+      click(byText("button", "Charts", main()));
+      await waitFor("the wait for PHYS 101", () => /Loading registrations/.test(text(main())));
+      // PHYS 226 is opened while Jane's record is still on its way.
+      click(sectionRows().filter((r) => /PHYS 226/.test(text(r)))[0]);
+      await waitFor("PHYS 226's charts", () => /PHYS 226-1/.test(text(main())) &&
+        main().querySelector('[data-bc-chart="grades"]'), 15000);
+      const rows = Array.from(main().querySelector('[data-bc-chart="enrolment"]').rows).slice(1)
+        .map((r) => r.getAttribute("data-course") + " " + r.lastChild.getAttribute("data-n")).join("|");
+      if (rows !== "PHYS 226 2|PHYS 232 1|PHYS 420 2") return "PHYS 226's enrolment: " + rows;
+      return true;
+    """),
+
+    ("a tally counts a student once a course and semester, and folds a session into its semester", r"""
+      await booted();
+      const S1 = { key: "a", name: "A", history: [
+        // Changed sections: one row withdrawn, one graded. Taken once.
+        { termCode: "202510", term: "Fall 2025", course: "PHYS 231", title: "University Physics I", final: "W" },
+        { termCode: "202510", term: "Fall 2025", course: "PHYS 231", final: "B-" },
+        // An eight-week session is part of its semester.
+        { termCode: "202617", term: "Fall 2026 Second Eight Weeks", course: "PHYS 231", final: "" },
+        { termCode: "202520", term: "Spring 2026", course: "PHYS 499", final: "P" } ] };
+      const S2 = { key: "b", name: "B", history: [
+        { termCode: "202510", term: "Fall 2025", course: "PHYS 231", final: "F" },
+        { termCode: "202610", term: "Fall 2026", course: "PHYS 231", final: "", status: "Withdrawn" },
+        { termCode: "202430", term: "Summer 2025", course: "MATH 211", final: "A" } ] };
+      const t = courseTally([S1, S2, { key: "c", name: "C", history: null }], ["PHYS 231", "PHYS 499", "ASTR 101"]);
+      if (t.semesters.map((x) => x.label).join("|") !== "Fall 2025|Spring 2026|Fall 2026")
+        return "semesters: " + t.semesters.map((x) => x.label).join("|");
+      // ASTR 101 was asked for and nobody took it; MATH 211 was not asked for.
+      if (t.courses.map((r) => r.course).join("|") !== "PHYS 231|PHYS 499") return "courses: " + t.courses.map((r) => r.course).join("|");
+      const phys = t.courses[0], f25 = phys.cells["202510"], f26 = phys.cells["202610"];
+      if (phys.title !== "University Physics I") return "title: " + phys.title;
+      if (f25.n !== 2 || f25.bars.W || f25.bars.B.length !== 1 || f25.bars.F.length !== 1)
+        return "Fall 2025: " + JSON.stringify(Object.keys(f25.bars)) + " n=" + f25.n;
+      if (f25.bars.B[0].grade !== "B-") return "the exact grade is lost: " + f25.bars.B[0].grade;
+      if (Math.abs(f25.points / f25.graded - 1.35) > 1e-9) return "mean: " + f25.points / f25.graded;
+      // One with no grade yet, one withdrawn by status alone.
+      if (f26.n !== 2 || f26.pending.length !== 1 || f26.bars.W.length !== 1) return "Fall 2026: n=" + f26.n;
+      if (phys.all.n !== 4) return "all semesters: " + phys.all.n;
+      // A pass is a grade, off the scale, and out of the mean.
+      const thesis = t.courses[1].cells["202520"];
+      if (thesis.bars.Other.length !== 1 || thesis.graded !== 0) return "a pass: " + JSON.stringify(thesis.bars);
+      if ([0, 4, 10, 11, 23, 137].map(niceMax).join() !== "1,4,10,15,25,150") return "axis tops: " + [0, 4, 10, 11, 23, 137].map(niceMax).join();
+      return true;
+    """),
+
     ("student pane: schedule with rooms, transcript by season", r"""
       await openFall101();
       click($$("img", main())[0].parentNode);
@@ -2259,7 +2470,8 @@ INTERNAL = {"a term is current until a few days after its exams",
             "a pathway can be limited to majors, and an any-time course is never late",
             "a name that a spreadsheet would run as a formula is exported as text",
             "a class list is read whatever its headings, order and separator",
-            "semesters here count three to a year from the admit term, summers included"}
+            "semesters here count three to a year from the admit term, summers included",
+            "a tally counts a student once a course and semester, and folds a session into its semester"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -2315,7 +2527,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, ordinal };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, ordinal, courseTally, niceMax };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -2415,7 +2627,8 @@ def main() -> int:
                           "freeTimeDoc, plannerLink, parsePathways, pathwayStatus, "
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
                           "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
-                          "semestersHere, yearHere, ordinal} = window.__bp;\n") + script
+                          "semestersHere, yearHere, ordinal, "
+                          "courseTally, niceMax} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

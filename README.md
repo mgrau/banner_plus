@@ -122,6 +122,23 @@ are collectively not in class, with the best windows listed. Pointed at a class
 roster it answers the question office hours are really asking. Hovering a slot
 names who is free and who is not.
 
+**Charts.** The third view of a roster, beside Photos and Table: what the
+students shown have taken, and how it went. A row per course and a column per
+semester, twice over. **Enrolment by semester** is how many of these students
+registered for the course each semester, and **Grades by semester** is a small
+histogram of the grades they got, with every semester together at the end of
+the row. It opens on the six courses most of them have taken. **Courses** picks
+others from a searchable list, and the picks are remembered, as course codes
+and nothing else.
+
+Point at a cell for the names behind it. Click a cell, or one bar of a
+histogram, to select those students: the count above the roster follows, and
+New group, Export, Scheduling and the printouts then act on them. Filters
+narrow what is counted. It counts the students shown and nobody else, so the
+enrolment is theirs and not the course's. Plus and minus fold into the letter,
+W is every withdrawal, and a term under way shows who is registered and says
+there are no grades yet.
+
 **Groups.** Artificial classes built from students who share no section — a
 research group, a set of advisees, everyone who took any of three courses. Tick
 students in a roster and make a group of them, shift-click classes into one
@@ -230,7 +247,7 @@ function — so an editor can parse one without the rest, but only the bundle ru
 | `15-channel` | the regular build, or hand over to the testing one |
 | `20-api` | headers, the `/ssb` prefix resolver, GET and POST |
 | `30-banner` | one function per endpoint; no DOM |
-| `40-domain` | categories, GPA arithmetic, the free/busy map |
+| `40-domain` | categories, GPA arithmetic, the free/busy map, the tallies behind the charts |
 | `45-pathway` | course sequences, and where a student stands on one |
 | `50-print` | the photo roster and free-time sheets |
 | `55-planner` | building a semester-planner import link |
@@ -240,6 +257,7 @@ function — so an editor can parse one without the rest, but only the bundle ru
 | `75-pathways` | the pathway editor, opened from Settings |
 | `80-sidebar` | sections and groups, and the group editor |
 | `90-roster` | the middle pane, as photos or as a table |
+| `95-charts` | the middle pane as charts: enrolment and grades by course and semester |
 | `100-student` | the student pane and the transcript grid |
 | `105-course` | the floating course pane — switched off; the file says why |
 | `110-scheduling` | shared free time |
