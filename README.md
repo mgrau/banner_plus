@@ -124,6 +124,16 @@ paste UINs. Each way opens the same membership list before saving, because
 building a group is not the same as being sure of it. They behave like a roster
 everywhere else.
 
+Or drop a file on the console: a CSV with a column of UINs, as Export writes or
+as a department keeps its lists. Dropped anywhere, it opens a new group with
+those students in it, named for the file. Dropped on a group in the sidebar, it
+adds them to that group, and dropped while a group is being edited, to that
+list. The ID column is found by its heading (UIN, ID, Banner ID, Student ID) or,
+without one, by what its cells look like; commas, semicolons and tabs all work.
+An Excel workbook has to be saved as CSV first. Excel drops a UIN's leading
+zeros when it saves a CSV; the console puts them back when it has UINs of its
+own to measure by (a class open, or a group already made), and says that it did.
+
 **Printable sheets**: a photo roster (the printer icon) with names, UINs and colour-coded majors —
 five faces across by default, on a slider in settings, because how big a face
 has to be to be recognised is a judgement about your room — and a free-time
@@ -131,9 +141,9 @@ sheet.
 
 **Export** (the download icon) saves the selected students, or everyone shown,
 as a CSV file of UINs and names, in the order on screen. That is all a group
-is: paste the file, or just its UIN column, into a group's paste box and the
-group is rebuilt, in this browser or a colleague's. The file names students,
-so treat it as you would the roster itself.
+is: drop the file on the console, or paste its UIN column into a group's paste
+box, and the group is rebuilt, in this browser or a colleague's. The file names
+students, so treat it as you would the roster itself.
 
 ### Handing a student to the planner
 

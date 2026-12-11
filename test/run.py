@@ -107,6 +107,20 @@ async function openFall101() {
   await waitFor("roster", () => $$("img", main()).length >= 3);
 }
 
+// A file held over the console, as a drag from the desktop would carry it.
+function fileDrag(name, body, type) {
+  const dt = new DataTransfer();
+  dt.items.add(new File([body], name, { type: type || "text/csv" }));
+  return dt;
+}
+function dropFile(node, name, body, type) {
+  const dt = fileDrag(name, body, type);
+  node.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  const drop = new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt });
+  node.dispatchEvent(drop);
+  return drop.defaultPrevented;
+}
+
 // A group with nothing in it, so a check that needs one does not depend on
 // whichever check ran before it.
 async function makeGroup(name) {
@@ -1821,6 +1835,145 @@ CHECKS = [
       return true;
     """),
 
+    ("a class list dropped on the console opens a new group with its students", r"""
+      await openFall101();
+      // The photo pass ends by writing the status line, over anything a drop said.
+      await waitFor("the photos to finish", () => /^\d+ students/.test(status()), 9000);
+      // A department's list rather than our own: its headings, its order, a
+      // semicolon for a comma, and a UIN that Excel has taken the zero off.
+      const list = "Last Name;First Name;Student ID;Major\r\n" +
+                   "NGUYEN;LINH;1234570;Chemistry\r\nDoe;Jane A;01234567;Physics\r\n";
+      const dt = fileDrag("Lab group.csv", list);
+      const hint = () => app().querySelector("[data-bc-filehint]");
+      const hold = () => {
+        const ev = new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt });
+        main().dispatchEvent(ev);
+        return ev.defaultPrevented;
+      };
+
+      // Over the roster, nowhere near the sidebar: the whole console takes it.
+      if (!hold()) return "the drag was not accepted, so the browser would open the file instead";
+      if (!hint() || !/make a group/.test(text(hint()))) return "nothing says what a drop would do";
+      main().dispatchEvent(new DragEvent("dragleave", { bubbles: true }));
+      if (hint()) return "the hint stayed after the drag left";
+      hold();
+      const drop = new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt });
+      main().dispatchEvent(drop);
+      if (!drop.defaultPrevented) return "the drop was left to the browser";
+      if (hint()) return "the hint outlived the drop";
+
+      // The editor, not a saved group: named for the file, the students in it.
+      await waitFor("the editor", () => byText("div", "New group from 2 students"));
+      const card = byText("div", "New group from 2 students").parentNode;
+      if ($$("input", card)[0].value !== "Lab group") return "named: " + $$("input", card)[0].value;
+      const rows = $$("tr", card).map(text).join("|");
+      if (rows !== "Linh Nguyen01234570×|Jane A Doe01234567×") return "members: " + rows;
+      if (!/^2 students in Lab group\.csv, leading zeros put back on 1$/.test(status()))
+        return "status: " + status();
+      if (groupRows().length) return "the group was saved before anyone looked at it";
+
+      click(byText("button", "Create group", card));
+      await waitFor("the group in the sidebar", () =>
+        groupRows().length === 1 && /Lab group2 students/.test(text(groupRows()[0])));
+      await waitFor("its roster", () =>
+        /Linh Nguyen/.test(text(main())) && /Jane A Doe/.test(text(main())), 9000);
+      return true;
+    """),
+
+    ("a class list dropped on a group or its editor adds to it, and what is no list is turned away", r"""
+      await makeGroup("Advisees");
+      await waitFor("the empty-group message", () => /is empty/.test(status()));
+      const modal = () => app().querySelector("[data-bc-modal]");
+      const hint = () => app().querySelector("[data-bc-filehint]");
+
+      // Turned away, each with its reason: a workbook, a picture, a list of nobody.
+      dropFile(groupRows()[0], "Advisees.xlsx", "PK 01234567",
+               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      await waitFor("the workbook to be refused", () => /Advisees\.xlsx is a spreadsheet file\. Save it as CSV/.test(status()));
+      if (!dropFile(main(), "roster.png", "01234567", "image/png")) return "a picture was left to the browser to open";
+      await waitFor("the picture to be refused", () => /roster\.png is not a class list/.test(status()));
+      dropFile(main(), "notes.csv", "Name,Major\nJane Doe,Physics\n");
+      await waitFor("the list of nobody to be refused", () => /No UINs found in notes\.csv/.test(status()));
+      if (modal()) return "a refused file opened the editor";
+
+      // A drag that began on the page is no file from the desktop, whatever
+      // it says it carries: Chrome says "Files" of a dragged photograph.
+      document.body.dispatchEvent(new DragEvent("dragstart", { bubbles: true }));
+      const inPage = new DragEvent("dragover", { bubbles: true, cancelable: true,
+                                                 dataTransfer: fileDrag("x.csv", "01234567") });
+      main().dispatchEvent(inPage);
+      if (inPage.defaultPrevented || hint()) return "a drag from the page was taken for a file";
+      document.body.dispatchEvent(new DragEvent("dragend", { bubbles: true }));
+
+      // On the group: its editor opens with the file's students added.
+      const dt = fileDrag("more.csv", "UIN,Name\r\n01234567,Jane A Doe\r\n01234568,John Smith\r\n");
+      groupRows()[0].dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      if (!hint() || !/add these students to Advisees/.test(text(hint()))) return "hint over a group: " + text(hint());
+      groupRows()[0].dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      const card = (await waitFor("the group's editor", () => byText("div", "Edit group"))).parentNode;
+      await waitFor("the two from the file", () => /Members \(2\)/.test(text(card)));
+      if (!/^2 students in more\.csv: 2 added$/.test(status())) return "status: " + status();
+      if (!/0 students/.test(text(groupRows()[0]))) return "the group changed before Save";
+
+      // With the editor open, a drop anywhere adds to the list in it, once each.
+      const again = fileDrag("again.csv", "01234567\n01234569\n");
+      main().dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: again }));
+      if (!/group being edited/.test(text(hint()))) return "hint over an open editor: " + text(hint());
+      main().dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: again }));
+      await waitFor("the third", () => /Members \(3\)/.test(text(card)));
+      if (!/^2 students in again\.csv: 1 added$/.test(status())) return "status: " + status();
+      if ($$("[data-bc-modal]").length !== 1) return "a second editor opened over the first";
+
+      click(byText("button", "Save", card));
+      await waitFor("the group saved", () => /3 students/.test(text(groupRows()[0])));
+      return true;
+    """),
+
+    ("a class list is read whatever its headings, order and separator", r"""
+      await booted();
+      const read = (t) => parseClassList(t).map((m) => m.uin + "=" + m.name).join("|");
+      const want = (what, got, expected) => got === expected ? null : what + ": " + got;
+      const wrong =
+        // What Export wrote comes back as it went out, the guard on a formula taken off.
+        want("our own file", read("﻿" + classListCSV([{ uin: "01234567", name: "Jane A Doe" },
+          { uin: "01234568", name: "=SUM(A1)" }, { uin: "01234569", name: "Mary-Jo O'Brien" }])),
+          "01234567=Jane A Doe|01234568==SUM(A1)|01234569=Mary-Jo O'Brien") ||
+        // Banner's capitals are set as the roster sets them; typed ones are kept.
+        want("quoted names", read('Name,UIN\n"DOE, JANE A",01234567\n"McDonald, Ian",01234568\n'),
+          "01234567=Jane A Doe|01234568=Ian McDonald") ||
+        want("first and last", read("Last Name;First Name;Student ID\nSMITH;JOHN;01234568\n"),
+          "01234568=John Smith") ||
+        // No headings: the IDs are the column of different ones, not the row
+        // numbers or the CRN, and nothing is guessed to be a name.
+        want("no headings", read("1,10001,01234567,Physics\n2,10001,01234568,Astrophysics\n"),
+          "01234567=|01234568=") ||
+        want("two columns", read("Jane Doe\t01234567\nJohn Smith\t01234568\n"),
+          "01234567=Jane Doe|01234568=John Smith") ||
+        want("two columns, the other no name", read("01234567,jd@example.edu\n01234568,3.5\n"),
+          "01234567=|01234568=") ||
+        want("a heading we do not know beside one we do", read("Student No.,Name,Major\n01234567,Jane Doe,Physics\n"),
+          "01234567=Jane Doe") ||
+        want("ID and UIN", read("ID,UIN\n1,01234567\n2,01234568\n"), "01234567=|01234568=") ||
+        // ="01234567", which is how a UIN is kept as text there; quoted for the file.
+        want("Excel's text formula", read('"=' + '""01234567""' + '",Jane Doe\n'), "01234567=Jane Doe") ||
+        want("a line of UINs", read("01234567 01234568\n"), "01234567=|01234568=") ||
+        want("the same student twice", read("UIN\n01234567\n1234567\n"), "01234567=") ||
+        want("a name in the wrong encoding", read("UIN,Name\n01234567,Ren�e Doe\n"), "01234567=") ||
+        want("no IDs", read("Name,Major\nJane Doe,Physics\n"), "") ||
+        want("nothing", read(""), "");
+      if (wrong) return wrong;
+
+      // Leading zeros go back on by the width the console's own UINs have,
+      // and are left alone when it has none to go by.
+      if (uinWidth(["01234567", "01234568", "1234", "A0012345"]) !== 8 || uinWidth([]) !== 0)
+        return "width: " + uinWidth(["01234567", "01234568", "1234", "A0012345"]) + ", " + uinWidth([]);
+      const list = parseClassList("UIN\n1234567\n01234568\nA0012345\n");
+      if (padUINs(list, 0) !== 0 || list[0].uin !== "1234567") return "padded with nothing to measure by";
+      if (padUINs(list, 8) !== 1 || list.map((m) => m.uin).join() !== "01234567,01234568,A0012345")
+        return "padded: " + list.map((m) => m.uin).join();
+      return true;
+    """),
+
     ("the slider sets how many faces reach a printed row", r"""
       await openFall101();
       for (const n of [2, 5, 9]) {
@@ -2035,7 +2188,8 @@ INTERNAL = {"a term is current until a few days after its exams",
             "a pathway judges a term by what was passed and what is being taken",
             "the pathway report lists off track first and complete last",
             "a pathway can be limited to majors, and an any-time course is never late",
-            "a name that a spreadsheet would run as a formula is exported as text"}
+            "a name that a spreadsheet would run as a formula is exported as text",
+            "a class list is read whatever its headings, order and separator"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -2091,7 +2245,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -2190,7 +2344,7 @@ def main() -> int:
                 script = ("const {S, el, hydrate, curTerm, currentTerm, photoRosterDoc, "
                           "freeTimeDoc, plannerLink, parsePathways, pathwayStatus, "
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
-                          "classListCSV, classListFileName} = window.__bp;\n") + script
+                          "classListCSV, classListFileName, parseClassList, uinWidth, padUINs} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

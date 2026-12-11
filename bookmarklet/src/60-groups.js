@@ -73,9 +73,9 @@ function parseUINs(raw) {
 }
 
 /* A class list as a file: the UIN and name of each student, which is all a
- * group is, so the list goes back into a group through the paste box, in
- * this browser or a colleague's. UIN first, so copying that column out of a
- * spreadsheet copies the group.
+ * group is, so the file dropped back on the console is a group again, in
+ * this browser or a colleague's (parseClassList, below). UIN first, so
+ * copying that column out of a spreadsheet into the paste box does the same.
  *
  * CSV because a spreadsheet opens it, and because the .gitignore keeps *.csv
  * out of the repository. A name is the one field somebody else typed, and a
@@ -91,6 +91,168 @@ function classListCSV(students) {
     if (/^[=+\-@\t\r]/.test(name)) name = "'" + name;
     return csvField(s.uin) + "," + csvField(name);
   })).join("\r\n") + "\r\n";
+}
+
+/* The other direction: a file's text as [{uin, name}], for a class list
+ * dropped on the console.
+ *
+ * The file Export writes is the easy case. The ones worth the trouble are the
+ * lists somebody else made: a department's spreadsheet saved as CSV, with its
+ * own headings, its own column order, and a semicolon or a tab where a comma
+ * was expected. So the separator is read off the first line, and the IDs are
+ * found two ways. A heading that names them is believed, the most exact one
+ * first, so that a file with both "ID" and "UIN" is read by its UINs. Without
+ * one, it is the column with the most different values that look like an ID,
+ * which passes over row numbers, and over a CRN or a term code repeated down
+ * the page.
+ *
+ * Names are taken only where the file says which column they are: a Name
+ * heading, or First and Last, or a file of exactly two columns. A guess here
+ * would put a major or a home town in the editor under "name", and the
+ * editor is where a group is checked before it is saved. A missing name
+ * costs nothing: it is filled in when the group is opened. */
+var ID_SHAPE = /^[A-Za-z@]{0,2}\d{5,12}$/;
+var ID_HEADS = ["uin", "studentuin", "bannerid", "studentid", "universityid", "studentnumber",
+                "idnumber", "id"];
+var NAME_HEADS = { name: 1, studentname: 1, fullname: 1, displayname: 1 };
+var FIRST_HEADS = { firstname: 1, first: 1, givenname: 1 };
+var LAST_HEADS = { lastname: 1, last: 1, surname: 1, familyname: 1 };
+
+/* "Doe, Jane" as the roster would show her. Banner's capitals are set in
+ * title case, as they are everywhere else; a name somebody typed keeps the
+ * capitals they gave it, which title case would take off a McDonald. */
+function listName(name) {
+  if (name.indexOf(",") < 0) return name;
+  if (name === name.toUpperCase()) return normName(name);
+  var p = name.split(",");
+  return (p.slice(1).join(",").trim() + " " + p[0].trim()).trim();
+}
+
+/* Excel reads a CSV's UINs as numbers and saves them back without their
+ * leading zeros, so a list that has been opened and saved there once may
+ * name nobody Banner knows. Where there are UINs to measure by, the zeros go
+ * back on: uinWidth is the commonest length among the ones the console
+ * already holds, and padUINs brings a shorter all-digit ID up to it. It
+ * returns how many it mended, so the drop can say so. With nothing to
+ * measure by, the file's IDs are left as they came. */
+function uinWidth(uins) {
+  var count = {}, best = 0;
+  uins.forEach(function (u) {
+    u = String(u || "");
+    if (!/^\d+$/.test(u)) return;
+    var n = count[u.length] = (count[u.length] || 0) + 1;
+    if (!best || n > count[best] || (n === count[best] && u.length > best)) best = u.length;
+  });
+  return best;
+}
+
+function padUINs(members, width) {
+  var n = 0;
+  members.forEach(function (m) {
+    if (!width || !/^\d+$/.test(m.uin) || m.uin.length >= width) return;
+    m.uin = new Array(width - m.uin.length + 1).join("0") + m.uin;
+    n++;
+  });
+  return n;
+}
+
+// Rows of cells, with quoted cells unwrapped: a name is "Doe, Jane" often enough.
+function csvRows(text, sep) {
+  var rows = [], row = [], cell = "", quoted = false;
+  for (var i = 0; i < text.length; i++) {
+    var ch = text.charAt(i);
+    if (quoted) {
+      if (ch !== '"') cell += ch;
+      else if (text.charAt(i + 1) === '"') { cell += '"'; i++; }
+      else quoted = false;
+    } else if (ch === '"' && !cell) {
+      quoted = true;
+    } else if (ch === sep) {
+      row.push(cell); cell = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text.charAt(i + 1) === "\n") i++;
+      row.push(cell); cell = "";
+      rows.push(row); row = [];
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell);
+  rows.push(row);
+  return rows.filter(function (r) { return r.some(function (c) { return c.trim(); }); });
+}
+
+function parseClassList(raw) {
+  var text = String(raw || "").replace(/^﻿/, "");
+  var first = text.split(/\r?\n/).filter(function (l) { return l.trim(); })[0] || "";
+  var sep = ",";
+  ["\t", ";"].forEach(function (d) {
+    if (first.split(d).length > first.split(sep).length) sep = d;
+  });
+  var rows = csvRows(text, sep), col = -1, nameCol = -1, firstCol = -1, lastCol = -1;
+  function key(c) { return String(c || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+  // An ID as typed: Excel's ="01234567", a stray quote or a space taken off.
+  function idOf(c) { return String(c || "").replace(/^[='"\s]+|['"\s]+$/g, ""); }
+
+  var heads = (rows[0] || []).map(key);
+  ID_HEADS.forEach(function (h) { if (col < 0) col = heads.indexOf(h); });
+  heads.forEach(function (h, i) {
+    if (nameCol < 0 && NAME_HEADS[h]) nameCol = i;
+    if (firstCol < 0 && FIRST_HEADS[h]) firstCol = i;
+    if (lastCol < 0 && LAST_HEADS[h]) lastCol = i;
+  });
+  var headed = col >= 0, guessed = false;
+  if (headed) {
+    rows = rows.slice(1);
+  } else {
+    var width = 0, most = 0;
+    rows.forEach(function (r) { width = Math.max(width, r.length); });
+    for (var i = 0; i < width; i++) {
+      var had = {}, n = 0;
+      rows.forEach(function (r) {
+        var v = idOf(r[i]);
+        if (ID_SHAPE.test(v) && !had[v]) { had[v] = 1; n++; }
+      });
+      if (n > most) { most = n; col = i; }
+    }
+    // A first line that is itself a student is no row of headings.
+    if (col >= 0 && ID_SHAPE.test(idOf(rows[0][col]))) nameCol = firstCol = lastCol = -1;
+    // Two columns, and one is the IDs: the other can only be the names.
+    if (col >= 0 && width === 2 && nameCol < 0 && (firstCol < 0 || lastCol < 0)) {
+      nameCol = 1 - col;
+      guessed = true;
+    }
+  }
+
+  var seen = {}, out = [];
+  function take(uin, name) {
+    var k = uin.replace(/^0+/, "");
+    if (!uin || seen[k]) return;
+    seen[k] = 1;
+    out.push({ uin: uin, name: name });
+  }
+  // No column of IDs at all: a line of them, perhaps, separated by spaces.
+  if (col < 0) {
+    parseUINs(text).forEach(function (u) { if (ID_SHAPE.test(u)) take(u, ""); });
+    return out;
+  }
+  rows.forEach(function (r) {
+    var uin = idOf(r[col]);
+    // A heading is believed about its column; without one a cell has to look the part.
+    if (headed ? !/\d/.test(uin) : !ID_SHAPE.test(uin)) return;
+    var name = "";
+    if (nameCol >= 0) name = String(r[nameCol] || "").trim();
+    else if (firstCol >= 0 && lastCol >= 0)
+      name = String(r[lastCol] || "").trim() + ", " + String(r[firstCol] || "").trim();
+    // The apostrophe Export puts before a name a spreadsheet would run.
+    name = name.replace(/^'(?=[=+\-@])/, "");
+    /* Not a name after all: the other column of two held something else, or
+     * the file was not in the encoding it was read in and the accents came
+     * out as the replacement character. Left blank, Banner's own is shown. */
+    if ((guessed && /\d|@/.test(name)) || /�/.test(name)) name = "";
+    take(uin, listName(name));
+  });
+  return out;
 }
 
 /* "PHYS 101-1 Fall 2026.csv". A group has no term of its own, so it is named
