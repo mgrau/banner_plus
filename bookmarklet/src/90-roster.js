@@ -353,12 +353,21 @@ function iconButton(paths, label, title) {
 
 /* Hiding a column, like widening one, is a preference that outlives the
  * roster, so it is stored with the widths. Name stays: a row nobody can put a
- * name to is not much use, and it carries the confidential flag. */
+ * name to is not much use, and it carries the confidential flag.
+ *
+ * A column can also start hidden. Semesters does: Year says what most people
+ * ask, and Semesters is a tick away in Columns. So the stored value is a
+ * choice either way (true hidden, false shown), and a column with no choice
+ * stored takes its default. */
 var COLHIDE_KEY = "banner_console_colhide";
+var COLHIDE_DEFAULT = { semesters: true };
 var colHidden = {};
 try { colHidden = JSON.parse(localStorage.getItem(COLHIDE_KEY)) || {}; } catch (e) { colHidden = {}; }
 function saveColHidden() {
   try { localStorage.setItem(COLHIDE_KEY, JSON.stringify(colHidden)); } catch (e) {}
+}
+function colIsHidden(key) {
+  return Object.prototype.hasOwnProperty.call(colHidden, key) ? !!colHidden[key] : !!COLHIDE_DEFAULT[key];
 }
 
 /* The order of the table's columns, by key, and kept like the widths. Name
@@ -452,7 +461,7 @@ var colsOpen = false;
 
 function columnsButton() {
   var wrap = el("div", { "data-bc-cols": "1", style: { position: "relative" } });
-  var nHidden = tableColumns().filter(function (c) { return colHidden[c.key]; }).length;
+  var nHidden = tableColumns().filter(function (c) { return colIsHidden(c.key); }).length;
   var b = withIcon(btn(nHidden ? "Columns · " + nHidden + " hidden" : "Columns"), ICONS.columns);
   b.title = "Show, hide or reorder columns, or reset their widths";
   if (colsOpen) b.style.background = "#f4f6fa";
@@ -477,10 +486,10 @@ function columnsButton() {
     columnDragTarget(row, c, ALL, false);
     var box = el("input", { type: "checkbox",
       style: { margin: "0", accentColor: "#2a78d6", cursor: "inherit" } });
-    box.checked = !colHidden[c.key];
+    box.checked = !colIsHidden(c.key);
     box.disabled = c.key === "name";
     box.onchange = function () {
-      if (box.checked) delete colHidden[c.key]; else colHidden[c.key] = true;
+      colHidden[c.key] = !box.checked;
       saveColHidden();
       var y = main.scrollTop;
       renderMain();
@@ -854,10 +863,10 @@ function tableColumns() {
         return n == null ? "" : String(n);
       } },
     { key: "year", label: "Year", cmp: byHere,
-      hint: "Year here in " + curLabel() + ": under 3 terms is 1st, under 6 is 2nd",
+      hint: "Year here in " + curLabel() + ": under 3 terms is year 1, under 6 is year 2",
       get: function (s) {
         var y = yearHere(semestersHere(s.admit, term));
-        return y ? ordinal(y) : "";
+        return y ? String(y) : "";
       } },
     { key: "email", label: "Email", get: function (s) { return s.email || ""; } }
   ];
@@ -904,7 +913,7 @@ function tableColumns() {
 
 function studentTable() {
   var COLS = tableColumns().filter(function (c) {
-    return c.key === "name" || !colHidden[c.key];
+    return c.key === "name" || !colIsHidden(c.key);
   });
   if (COLS.some(function (c) { return /^pw:/.test(c.key); })) loadFilterHistories();
   var col = COLS.filter(function (c) { return c.key === tableSort.col; })[0] || COLS[0];
