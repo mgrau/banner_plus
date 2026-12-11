@@ -5,16 +5,18 @@
  * A group in this list is also a drop target: select students in the roster
  * and drag them here to add them.
  *
- * Four ways to build a group, because people arrive holding different things:
+ * Five ways to build a group, because people arrive holding different things:
  *
  *   drag      students from a roster onto a group, or onto "New group" when
  *             there is not a group yet
  *   selection whoever is ticked in the roster, straight from this pane
  *   view      shift-click classes and groups into one view, then make a
  *             group of everyone in it
+ *   file      a class list, as Export writes or as a department keeps,
+ *             dropped anywhere on the console
  *   by hand   search by name, or paste UINs
  *
- * The first three all end in the same editor as the last, prefilled. Building
+ * The first four all end in the same editor as the last, prefilled. Building
  * a group is not the same as being sure of it, and the list is where you check.
  *
  * One button, not three. Each way of starting a group had its own, which made
@@ -64,7 +66,8 @@ function groupBasis() {
   return {
     label: "+ New group",
     title: "Search by name or paste UINs. Or tick students in a roster, " +
-           "shift-click classes into one view, or drag students onto this button.",
+           "shift-click classes into one view, drag students onto this button, " +
+           "or drop a CSV class list anywhere on the console.",
     go: newGroup
   };
 }
@@ -109,6 +112,140 @@ function dropTarget(node, paint, onDrop) {
     onDrop(carry);
   });
 }
+
+/* ---- A class list dropped on the console -----------------------------------
+ *
+ * A file dragged in from the desktop: a CSV of UINs, usually one Export
+ * wrote. Dropped anywhere, it opens the group editor with those students in
+ * it and the file's name as the group's. Dropped on a group in the sidebar,
+ * it opens that group's editor with them added. Dropped while an editor is
+ * open, it adds to the list being edited. All three stop at the editor: a
+ * file is a list nobody has looked at yet.
+ *
+ * The whole console takes the drop, not only the sidebar, for a reason
+ * beyond convenience. A file dropped on a page that does not want it is
+ * opened by the browser in its place, which here would replace Banner, and
+ * the console with it, with a page of comma-separated UINs.
+ */
+var groupModalAdd = null;      // while a group editor is open: adds members to it
+var fileHint = null;
+
+/* A drag that began on this page is not a file from the desktop, whatever
+ * its types say: Chrome lists "Files" for a photograph dragged off the
+ * roster too. dragend is not promised, because the roster can redraw under a
+ * drag and take its source away, so the next mouse movement clears the flag
+ * as well. None is reported while a drag is under way. */
+var pageDrag = false;
+document.addEventListener("dragstart", function () { pageDrag = true; }, true);
+document.addEventListener("dragend", function () { pageDrag = false; }, true);
+document.addEventListener("mousemove", function () { pageDrag = false; }, true);
+
+function draggingFile(ev) {
+  var t = ev.dataTransfer && ev.dataTransfer.types;
+  return !pageDrag && !!t && Array.prototype.indexOf.call(t, "Files") > -1;
+}
+
+// Every UIN the console holds, to measure a file's against: see padUINs.
+function knownUINs() {
+  var out = S.everyone.map(function (s) { return s.uin; });
+  S.groups.forEach(function (g) {
+    (g.students || []).forEach(function (m) { out.push(m.uin); });
+  });
+  return out;
+}
+
+// Where a drop at this point would go, and the words that say so.
+function fileDropWhere(ev) {
+  if (groupModalAdd) return { editor: true, text: "Drop to add these students to the group being edited" };
+  var row = ev.target && ev.target.closest && ev.target.closest("[data-bc-group]");
+  var i = row ? +row.getAttribute("data-bc-group") : -1;
+  if (S.groups[i]) return { group: i, text: "Drop to add these students to " + S.groups[i].name };
+  return { text: "Drop a class list to make a group of it" };
+}
+
+/* A frame round the console and a line saying what a drop would do. It takes
+ * no pointer events, so the drag still reaches the row underneath. */
+function showFileHint(text) {
+  if (!text) {
+    if (fileHint) { fileHint.remove(); fileHint = null; }
+    return;
+  }
+  if (!fileHint) {
+    fileHint = el("div", { "data-bc-filehint": "1", style: {
+      position: "absolute", top: "0", left: "0", right: "0", bottom: "0", zIndex: "40",
+      pointerEvents: "none", background: "rgba(42,120,214,.08)", border: "3px dashed #2a78d6",
+      boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" } });
+    fileHint.appendChild(el("div", { style: { background: "#fff", color: "#1d5fae",
+      fontWeight: "700", fontSize: "15px", padding: "12px 18px", borderRadius: "10px",
+      boxShadow: "0 8px 24px rgba(15,18,25,.2)" } }));
+    app.appendChild(fileHint);
+  }
+  fileHint.firstChild.textContent = text;
+}
+
+function takeClassListFile(file, where, others) {
+  if (!file) return;
+  /* Text only. A workbook is a zip: read as text it has digits enough in it
+   * to make a group of nonsense, so it is turned away by name, with the way
+   * round it. So is anything else that is not text, a photograph dropped by
+   * mistake among them. */
+  if (/\.(xlsx?|xlsm|numbers|ods)$/i.test(file.name)) {
+    status.textContent = file.name + " is a spreadsheet file. Save it as CSV and drop that.";
+    return;
+  }
+  if (!/\.(csv|tsv|tab|txt)$/i.test(file.name) && !/^text\//.test(file.type || "")) {
+    status.textContent = file.name + " is not a class list. Drop a CSV with a column of UINs.";
+    return;
+  }
+  if (file.size > 2e6) {
+    status.textContent = file.name + " is too big to be a class list.";
+    return;
+  }
+  var reader = new FileReader();
+  reader.onerror = function () { status.textContent = "Couldn't read " + file.name + "."; };
+  reader.onload = function () {
+    var members = parseClassList(reader.result);
+    if (!members.length) {
+      status.textContent = "No UINs found in " + file.name + ". It needs a column of them, as Export writes.";
+      return;
+    }
+    var mended = padUINs(members, uinWidth(knownUINs()));
+    var said = members.length + " student" + (members.length === 1 ? "" : "s") + " in " + file.name;
+    if (mended) said += ", leading zeros put back on " + mended;
+    // One editor, so one file: the rest are named rather than dropped silently.
+    if (others) said += " (" + others + " other file" + (others === 1 ? "" : "s") + " left out: drop them one at a time)";
+    // Asked again here: the editor may have been closed while the file was read.
+    if (!groupModalAdd && where.group != null && S.groups[where.group]) editGroup(where.group);
+    if (groupModalAdd && (where.editor || where.group != null)) {
+      var n = groupModalAdd(members);
+      status.textContent = said + ": " + (n ? n + " added" : "all already in the group");
+      return;
+    }
+    newGroupFromStudents(members, file.name.replace(/\.[^.]+$/, ""));
+    status.textContent = said;
+  };
+  reader.readAsText(file);
+}
+
+app.addEventListener("dragover", function (ev) {
+  if (!draggingFile(ev)) return;
+  ev.preventDefault();
+  ev.dataTransfer.dropEffect = "copy";
+  showFileHint(fileDropWhere(ev).text);
+});
+app.addEventListener("dragleave", function (ev) {
+  // Leaving the window, not crossing from one pane to the next.
+  if (ev.relatedTarget && app.contains(ev.relatedTarget)) return;
+  showFileHint(null);
+});
+app.addEventListener("drop", function (ev) {
+  if (!draggingFile(ev)) return;
+  ev.preventDefault();
+  var where = fileDropWhere(ev);
+  showFileHint(null);
+  var files = ev.dataTransfer.files || [];
+  takeClassListFile(files[0], where, Math.max(0, files.length - 1));
+});
 
 var VIEW_HINT = "Click to open. Shift-click to view it together with what is open.";
 
@@ -202,6 +339,8 @@ function renderSide() {
       marginBottom: "3px", cursor: "pointer",
       background: on ? "#e7f0fd" : "transparent",
       borderLeft: on ? "3px solid #2a78d6" : "3px solid transparent" } });
+    // Which group a dropped file is over: see fileDropWhere.
+    wrap.setAttribute("data-bc-group", String(i));
     var lab = el("div", { style: { flex: "1 1 auto", minWidth: "0" } });
     lab.appendChild(el("div", { text: grp.name, style: { fontWeight: "600", fontSize: "12.5px" } }));
     lab.appendChild(el("div", { text: (grp.students || []).length + " students",
@@ -436,8 +575,17 @@ function showGroupModal(opts) {
   back.appendChild(card);
   app.appendChild(back);
 
+  // A class list dropped on the console while this is open lands here.
+  groupModalAdd = function (list) {
+    var n = 0;
+    list.forEach(function (m) { if (addMember(m.uin, m.name)) n++; });
+    renderMembers();
+    return n;
+  };
+
   function close() {
     document.removeEventListener("keydown", onKey, true);
+    groupModalAdd = null;
     back.remove();
   }
   /* An empty group saves. Creating the container first and dragging people in
