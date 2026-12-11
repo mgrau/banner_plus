@@ -129,6 +129,12 @@ five faces across by default, on a slider in settings, because how big a face
 has to be to be recognised is a judgement about your room — and a free-time
 sheet.
 
+**Export** (the download icon) saves the selected students, or everyone shown,
+as a CSV file of UINs and names, in the order on screen. That is all a group
+is: paste the file, or just its UIN column, into a group's paste box and the
+group is rebuilt, in this browser or a colleague's. The file names students,
+so treat it as you would the roster itself.
+
 ### Handing a student to the planner
 
 The student pane opens

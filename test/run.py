@@ -1751,6 +1751,73 @@ CHECKS = [
       return true;
     """),
 
+    ("export saves the students shown as a CSV of UINs and names, and a group takes it back", r"""
+      await openFall101();
+      // The download itself is stopped: the check reads what would be saved.
+      let blob = null, name = null;
+      const make = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (b) => { blob = b; return make(b); };
+      document.addEventListener("click", (ev) => {
+        const a = ev.target.closest && ev.target.closest("a[download]");
+        if (a) { name = a.getAttribute("download"); ev.preventDefault(); }
+      }, true);
+      const save = async () => {
+        blob = name = null;
+        click(main().querySelector('button[aria-label="Export class list"]'));
+        await waitFor("the file", () => blob && name);
+        return (await blob.text()).replace(/^\ufeff/, "");
+      };
+
+      const all = await save();
+      if (name !== "PHYS 101-1 Fall 2026.csv") return "file name: " + name;
+      if (!/text\/csv/.test(blob.type)) return "type: " + blob.type;
+      if (all !== "UIN,Name\r\n01234567,Jane A Doe\r\n01234568,John Smith\r\n01234569,Mary-Jo O'Brien\r\n")
+        return "everyone shown: " + JSON.stringify(all);
+      if (!/Exported 3 students/.test(status())) return "status: " + status();
+
+      // In the order on screen: the table, sorted the other way.
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      click(byText("th", "Name ▲", main()));
+      await waitFor("the sort", () => byText("th", "Name ▼", main()));
+      const sorted = await save();
+      if (sorted.split("\r\n")[1] !== "01234568,John Smith") return "not in the order shown: " + JSON.stringify(sorted);
+
+      // A selection narrows it, as it does the printouts.
+      const row = $$("tr", main()).filter((r) => /Mary-Jo/.test(text(r)))[0];
+      click(row.querySelector('input[type="checkbox"]'));
+      await waitFor("one selected", () => /1 selected/.test(text(main())));
+      const one = await save();
+      if (one !== "UIN,Name\r\n01234569,Mary-Jo O'Brien\r\n") return "the selection: " + JSON.stringify(one);
+
+      // The file pasted whole into a group: three members, and no word of the
+      // heading or the names among them.
+      click(byText("button", "Clear", main()));
+      click(byText("button", "+ New group", side()));
+      await waitFor("the group editor", () => byText("div", "New group"));
+      const card = byText("div", "New group").parentNode;
+      const paste = $$("input", card).filter((i) => /01234567/.test(i.placeholder))[0];
+      paste.value = all.replace(/\r\n/g, " ");
+      click(byText("button", "Add", card));
+      await waitFor("the members", () => /Members \(\d+\)/.test(text(card)));
+      if (!/Members \(3\)/.test(text(card))) return "members after pasting the file: " + text(card).slice(0, 200);
+      return true;
+    """),
+
+    ("a name that a spreadsheet would run as a formula is exported as text", r"""
+      await booted();
+      const csv = classListCSV([{ uin: "01234567", name: "=HYPERLINK(\"x\")" },
+                                { uin: "01234568", name: "Smith, John \"JJ\"" }]);
+      const rows = csv.split("\r\n");
+      if (rows[1] !== "01234567,\"'=HYPERLINK(\"\"x\"\")\"") return "formula: " + rows[1];
+      if (rows[2] !== "01234568,\"Smith, John \"\"JJ\"\"\"") return "quoting: " + rows[2];
+      if (classListFileName("PHYS 101/102: lab", "Fall 2026", "multi") !== "PHYS 101-102- lab Fall 2026.csv")
+        return "file name: " + classListFileName("PHYS 101/102: lab", "Fall 2026", "multi");
+      if (classListFileName("Research group", "Fall 2026", "group") !== "Research group.csv")
+        return "a group's file is named for a term";
+      return true;
+    """),
+
     ("the slider sets how many faces reach a printed row", r"""
       await openFall101();
       for (const n of [2, 5, 9]) {
@@ -1964,7 +2031,8 @@ INTERNAL = {"a term is current until a few days after its exams",
             "a slow record does not land in the pane of the student clicked after it",
             "a pathway judges a term by what was passed and what is being taken",
             "the pathway report lists off track first and complete last",
-            "a pathway can be limited to majors, and an any-time course is never late"}
+            "a pathway can be limited to majors, and an any-time course is never late",
+            "a name that a spreadsheet would run as a formula is exported as text"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -2020,7 +2088,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -2118,7 +2186,8 @@ def main() -> int:
             if internal:
                 script = ("const {S, el, hydrate, curTerm, currentTerm, photoRosterDoc, "
                           "freeTimeDoc, plannerLink, parsePathways, pathwayStatus, "
-                          "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits} = window.__bp;\n") + script
+                          "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
+                          "classListCSV, classListFileName} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

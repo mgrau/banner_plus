@@ -45,6 +45,37 @@ function printPathwayReport() {
   });
 }
 
+/* A file out of the browser: a link to a blob, clicked. The link goes into
+ * the page first, because a click on one that is in no document reaches no
+ * listener, and the suite stops the download by listening for it. The BOM is
+ * for Excel, which reads a CSV without one as Latin-1 and garbles every
+ * accented name. */
+function saveFile(name, text, type) {
+  var url = URL.createObjectURL(new Blob(["\ufeff", text], { type: type }));
+  var a = el("a", { href: url, download: name, style: { display: "none" } });
+  app.appendChild(a);
+  a.click();
+  a.remove();
+  // Not at once: the download reads the blob after the click returns.
+  setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+}
+
+/* The selected students, or everyone shown, like the printouts, and in the
+ * order on screen: a table sorted by major exports sorted by major. */
+function exportClassList() {
+  var at = {};
+  shownOrder.forEach(function (s, i) { at[s.key] = i; });
+  var group = selectedStudents().slice().sort(function (a, b) {
+    return (at[a.key] || 0) - (at[b.key] || 0);
+  });
+  var name = classListFileName(S.source.label, curLabel(), S.source.kind);
+  saveFile(name, classListCSV(group), "text/csv;charset=utf-8");
+  // The words only. idle() would also finish the progress bar, and photos
+  // may still be loading under it.
+  status.textContent = "Exported " + group.length + " student" + (group.length === 1 ? "" : "s") +
+    " to " + name;
+}
+
 function setStudents(list, label, source, emptyMessage) {
   photoDiag = { tried: 0, ok: 0, noId: 0, lastURL: null, lastStatus: null, lastType: null };
   S.everyone = S.students = list; S.sel = {}; S.focus = null; S.source = source;
