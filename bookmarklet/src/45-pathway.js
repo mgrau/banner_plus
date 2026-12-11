@@ -32,7 +32,10 @@
  *   major Physics | Physics Education
  *   CHEM 121N (any time)
  *
- * "major" limits a pathway to students in one of those majors. Without it,
+ * "major" limits a pathway to students in one of those majors, and "*"
+ * stands for any run of characters: "major *phys*" takes in every major with
+ * "phys" in its name, which is shorter than keeping a list of five degree
+ * names in step with the registrar. Without "major",
  * a department's two degrees would each judge the other's students, and an
  * astrophysics student missing a course only the other degree requires is
  * not behind. "(any time)" is a required course with no right term: it
@@ -267,8 +270,19 @@ function pathwayApplies(pw, s) {
   if (!pw.majors || !pw.majors.length) return true;
   var ms = (s && s.majors) || [];
   if (!ms.length || (ms.length === 1 && ms[0] === "\u2014")) return true;
-  var want = pw.majors.map(function (m) { return m.toLowerCase(); });
-  return ms.some(function (m) { return want.indexOf(String(m).trim().toLowerCase()) > -1; });
+  return ms.some(function (m) {
+    return pw.majors.some(function (p) { return majorMatches(p, m); });
+  });
+}
+
+/* A major line's entry against a major as Banner names it: whole name,
+ * case and outer spaces ignored, with "*" for any run of characters. Every
+ * other character is literal, so "Physics (BS)" means its brackets. */
+function majorMatches(pattern, major) {
+  var re = String(pattern).trim().toLowerCase().split("*").map(function (part) {
+    return part.replace(/[\\^$.+?()[\]{}|\/]/g, "\\$&");
+  }).join(".*");
+  return new RegExp("^" + re + "$").test(String(major).trim().toLowerCase());
 }
 
 // What a step is called: its preferred courses, which is what to steer to.

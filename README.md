@@ -79,6 +79,11 @@ sequences run side by side and cross. It names that line's prerequisites,
 after a course says when it is taught; a course with no mark is assumed to run
 every term. PHYS 261 matches Banner's PHYS 261N.
 
+A `major` line limits a pathway to students in those majors, so a department's
+degrees don't judge each other's students: `major Physics | Astrophysics`.
+Names are matched whole, with capitals ignored, and `*` stands for anything:
+`major *phys*` takes in every major with "phys" in its name.
+
 You can keep as many pathways as you like, each under its own name; untick one
 to keep it without its filter, column and report. Nothing about any department
 is built in: a pathway is text, and a department shares one by pasting it. They
