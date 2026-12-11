@@ -5,6 +5,9 @@
  * courses, how many of these students registered in each semester, and the
  * grades they got.
  *
+ * Above them, how long these students have been here, which needs nothing
+ * loaded and so is there while the rest waits.
+ *
  * Both charts are a grid, a row per course and a column per semester, with
  * the columns the same width in each so a semester lines up down the page.
  * A row per course rather than a coloured line per course, because the
@@ -76,7 +79,9 @@ function hideChartTip() {
   if (chartTip) { chartTip.remove(); chartTip = null; }
 }
 
-function showChartTip(anchor, nodes) {
+/* Under the anchor, or over it when there is no room. beside puts it to
+ * the right instead, for a bar whose axis labels are what lies under it. */
+function showChartTip(anchor, nodes, beside) {
   hideChartTip();
   chartTip = el("div", { "data-bc-charttip": "1", style: {
     position: "absolute", zIndex: "20", pointerEvents: "none", background: "#fff",
@@ -85,10 +90,16 @@ function showChartTip(anchor, nodes) {
     maxWidth: "340px" } }, nodes);
   app.appendChild(chartTip);
   var r = anchor.getBoundingClientRect(), t = chartTip.getBoundingClientRect();
-  var top = r.bottom + 6;
-  if (top + t.height > window.innerHeight - 8) top = Math.max(8, r.top - t.height - 6);
-  chartTip.style.left = Math.max(8, Math.min(r.left, window.innerWidth - t.width - 8)) + "px";
-  chartTip.style.top = top + "px";
+  var top = r.bottom + 6, left = r.left;
+  if (beside) {
+    top = Math.min(r.top, window.innerHeight - t.height - 8);
+    left = r.right + 8;
+    if (left + t.width > window.innerWidth - 8) left = r.left - t.width - 8;
+  } else if (top + t.height > window.innerHeight - 8) {
+    top = r.top - t.height - 6;
+  }
+  chartTip.style.left = Math.max(8, Math.min(left, window.innerWidth - t.width - 8)) + "px";
+  chartTip.style.top = Math.max(8, top) + "px";
 }
 
 // "Jane A Doe (B+), John Smith": the grade where the bar's letter is not it.
@@ -153,11 +164,11 @@ function chartSelect(list, what, add) {
 /* Hover, focus and click, for a cell or a bar inside one. tip() builds the
  * tooltip, which hangs off anchor so it does not jump from bar to bar;
  * pick() is who a click selects. */
-function chartHot(node, anchor, tint, tip, pick, what) {
+function chartHot(node, anchor, tint, tip, pick, what, beside) {
   var was = null;
   function on() {
     if (tint && was === null) { was = node.style.background; node.style.background = tint; }
-    showChartTip(anchor, tip());
+    showChartTip(anchor, tip(), beside);
   }
   function off() {
     if (was !== null) { node.style.background = was; was = null; }
@@ -449,6 +460,107 @@ function gradesGrid(tally, colW, bars) {
     function (row) { return gradeCell(row, "all semesters", row.all, bars, niceMax(maxBar(row.all)), true); });
 }
 
+/* ---- how long they have been here ------------------------------------------
+ *
+ * The table's Year and Semesters columns, counted up: how many of the
+ * students shown are in each year here, or have each number of semesters
+ * behind them. It reads the admit term, which every roster row carries, so
+ * it is drawn at once, above the charts that wait for registrations.
+ */
+var chartHereYears = true;     // by year, or by semester
+var HERE_PLOT = 56;            // the tallest bar
+
+function hereChart(tally) {
+  var byYear = chartHereYears, max = 1;
+  var slot = byYear ? 54 : 30, barW = byYear ? 24 : 18;
+  tally.bars.forEach(function (b) { max = Math.max(max, b.students.length); });
+  var box = el("div", { "data-bc-chart": "here", style: { display: "inline-block" } });
+  var plot = el("div", { style: { display: "flex", alignItems: "flex-end",
+    height: HERE_PLOT + 18 + "px", borderBottom: "1px solid #c7d0dd" } });
+  var names = el("div", { style: { display: "flex", fontSize: "10.5px", color: "#6b7280",
+    lineHeight: "16px" } });
+  tally.bars.forEach(function (b) {
+    var n = b.students.length;
+    var name = byYear ? ordinal(b.value) : String(b.value);
+    var title = byYear ? ordinal(b.value) + " year here" : plural(b.value, "semester") + " here";
+    var col = el("div", { "data-here": String(b.value), "data-n": String(n), style: {
+      flex: "0 0 " + slot + "px", height: "100%", display: "flex", flexDirection: "column",
+      alignItems: "center", justifyContent: "flex-end" } });
+    if (n) {
+      var h = Math.max(2, Math.round(n / max * HERE_PLOT));
+      col.setAttribute("tabindex", "0");
+      col.setAttribute("aria-label", title + ": " + plural(n, "student"));
+      col.appendChild(el("div", { text: String(n), style: { fontSize: "11px", fontWeight: "600",
+        color: "#16191f", lineHeight: "14px" } }));
+      col.appendChild(el("div", { style: { width: barW + "px", height: h + "px", background: CH_BLUE,
+        borderRadius: Math.min(4, h) + "px " + Math.min(4, h) + "px 0 0" } }));
+      chartHot(col, col, "#f1f6fd", function () {
+        return [el("div", { text: title, style: { fontWeight: "700" } }),
+                el("div", { text: plural(n, "student"), style: { color: "#6b7280", marginBottom: "4px" } }),
+                el("div", { text: tipNames(b.students), style: { color: "#41556f" } }),
+                el("div", { text: "Click to select " + (n === 1 ? "this student" : "these " + n),
+                  style: { color: "#9aa1ab", fontSize: "11px", marginTop: "4px" } })];
+      }, function () { return b.students; }, title, true);
+    }
+    plot.appendChild(col);
+    names.appendChild(el("div", { text: name, style: { flex: "0 0 " + slot + "px", textAlign: "center" } }));
+  });
+  box.appendChild(plot);
+  box.appendChild(names);
+  if (byYear) {
+    box.appendChild(el("div", { text: "year here", style: { fontSize: "10.5px", color: "#6b7280" } }));
+    return box;
+  }
+  // By semester, a bracket under each three: the years the other view counts.
+  var years = el("div", { style: { display: "flex", fontSize: "10.5px", color: "#6b7280" } });
+  for (var i = 0; i < tally.bars.length; i += TERMS_A_YEAR) {
+    years.appendChild(el("div", { text: ordinal(yearHere(tally.bars[i].value)) + " year", style: {
+      flex: "0 0 " + (slot * TERMS_A_YEAR - 6) + "px", margin: "2px 3px 0", textAlign: "center",
+      borderTop: "1px solid #c7d0dd", paddingTop: "1px", whiteSpace: "nowrap" } }));
+  }
+  box.appendChild(years);
+  box.appendChild(el("div", { text: "semesters here", style: { fontSize: "10.5px", color: "#6b7280",
+    marginTop: "2px" } }));
+  return box;
+}
+
+function hereCard() {
+  var tally = hereTally(S.students, curTerm(), chartHereYears);
+  var card = el("div", { style: { background: "#fff", borderRadius: "8px",
+    padding: "12px 14px 14px", marginBottom: "12px" } });
+  var head = el("div", { style: { display: "flex", alignItems: "center", gap: "10px" } });
+  head.appendChild(el("div", { text: "Time here", style: { fontWeight: "700", fontSize: "13.5px" } }));
+  var seg = el("div", { style: { display: "flex", border: "1px solid #c7d0dd", borderRadius: "6px",
+    overflow: "hidden" } });
+  [["Years", true], ["Semesters", false]].forEach(function (o, i) {
+    var on = chartHereYears === o[1];
+    var b = el("button", { text: o[0], style: { padding: "2px 9px", border: "0", cursor: "pointer",
+      font: "inherit", fontSize: "11.5px", background: on ? "#2a78d6" : "#fff",
+      color: on ? "#fff" : "#41556f", fontWeight: on ? "600" : "400",
+      borderLeft: i ? "1px solid " + (on ? "#2a78d6" : "#c7d0dd") : "0" } });
+    b.setAttribute("data-bc-hereunit", o[0]);
+    b.onclick = function () {
+      if (on) return;
+      chartHereYears = o[1];
+      var y = main.scrollTop;
+      renderMain();
+      main.scrollTop = y;
+    };
+    seg.appendChild(b);
+  });
+  head.appendChild(seg);
+  card.appendChild(head);
+  var left = tally.unknown.length;
+  card.appendChild(el("div", { style: { color: "#6b7280", fontSize: "11.5px", lineHeight: "1.45",
+      margin: "1px 0 10px", maxWidth: "62rem" },
+    text: "How long the students shown have been here by " + curLabel() + ", counted from the admit " +
+      "term at three terms to a year, summers included." +
+      (left ? " " + left + " with no admit term on record " + (left === 1 ? "is" : "are") + " left out." : "") }));
+  if (!tally.bars.length) return card;
+  card.appendChild(el("div", { style: { overflowX: "auto" } }, [hereChart(tally)]));
+  return card;
+}
+
 /* ---- the view --------------------------------------------------------------- */
 
 function chartPicker(taken, picks) {
@@ -488,6 +600,7 @@ function chartsView() {
   chartScrollers = [];
   var quiet = { color: "#6b7280", fontSize: "12.5px", padding: "6px 2px", lineHeight: "1.5",
                 maxWidth: "46rem" };
+  wrap.appendChild(hereCard());
   loadFilterHistories();
   if (filterLoading) {
     wrap.appendChild(el("div", { style: quiet,

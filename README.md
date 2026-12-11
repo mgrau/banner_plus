@@ -131,6 +131,11 @@ the row. It opens on the six courses most of them have taken. **Courses** picks
 others from a searchable list, and the picks are remembered, as course codes
 and nothing else.
 
+Above the two grids, **Time here** counts the students shown by their year
+here, or by the semesters they have behind them: the table's Year and
+Semesters columns as a chart. It reads the admit term, so it is there before
+the registrations have loaded.
+
 Point at a cell for the names behind it. Click a cell, or one bar of a
 histogram, to select those students: the count above the roster follows, and
 New group, Export, Scheduling and the printouts then act on them. Filters

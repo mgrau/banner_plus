@@ -1091,6 +1091,57 @@ CHECKS = [
       return true;
     """),
 
+    ("the charts count the students shown by their year here, or by semester", r"""
+      await openFall101();
+      await fetch("/slow-history?uin=01234567");
+      click(byText("button", "Charts", main()));
+      const here = () => main().querySelector('[data-bc-chart="here"]');
+      await waitFor("the time-here chart", here);
+      // It reads the admit term, so it is there while the registrations load.
+      if (!/Loading registrations/.test(text(main())) || main().querySelector('[data-bc-chart="grades"]'))
+        return "the time-here chart waited for the registrations";
+      const bars = () => $$("[data-here]", here())
+        .map((b) => b.getAttribute("data-here") + ":" + b.getAttribute("data-n")).join("|");
+      // Fall 2026: Mary-Jo is in her 2nd year here, Jane and John in their 3rd.
+      if (bars() !== "2:1|3:2") return "by year: " + bars();
+      if (!/2nd3rdyear here$/.test(text(here()))) return "the year axis: " + text(here());
+
+      // By semester, padded out to whole years and bracketed three at a time.
+      click(main().querySelector('[data-bc-hereunit="Semesters"]'));
+      await waitFor("by semester", () => /semesters here$/.test(text(here())));
+      if (bars() !== "3:0|4:0|5:1|6:1|7:1|8:0") return "by semester: " + bars();
+      if (!/2nd year3rd yearsemesters here$/.test(text(here()))) return "the year brackets: " + text(here());
+
+      // Pointing at a bar names who is in it, beside it and not over its axis.
+      const six = here().querySelector('[data-here="6"]');
+      six.dispatchEvent(new MouseEvent("mouseenter"));
+      const tip = await waitFor("the tooltip", () => document.querySelector("[data-bc-charttip]"));
+      if (!/6 semesters here1 studentJane A Doe/.test(text(tip))) return "tooltip: " + text(tip);
+      if (tip.getBoundingClientRect().left < six.getBoundingClientRect().right)
+        return "the tooltip is over the bar's column";
+      six.dispatchEvent(new MouseEvent("mouseleave"));
+      // An empty bar is no target.
+      if (here().querySelector('[data-here="4"]').tabIndex === 0) return "an empty bar can be focused";
+
+      // A click selects them, as on the other charts.
+      click(main().querySelector('[data-bc-hereunit="Years"]'));
+      await waitFor("by year again", () => /year here$/.test(text(here())) && bars() === "2:1|3:2");
+      click(here().querySelector('[data-here="3"]'));
+      await waitFor("two selected", () => /2 selected/.test(text(main())));
+      if (!/Selected 2 students: 3rd year here/.test(status())) return "status: " + status();
+
+      // It follows the filters, and the rest of the charts arrive under it.
+      await waitFor("the grades", () => main().querySelector('[data-bc-chart="grades"]'), 15000);
+      click(byText("button", "Filter", main()));
+      click(await waitFor("the Year here filter", () => containing("button", "Year here", main())[0]));
+      const second = await waitFor("2nd year", () =>
+        $$("label", main()).filter((l) => text(l).indexOf("2nd year") === 0)[0]);
+      click(second.querySelector("input"));
+      await waitFor("Mary-Jo alone", () => /1 of 3 students/.test(text(main())));
+      if (bars() !== "2:1") return "filtered: " + bars();
+      return true;
+    """),
+
     ("a chart names the students behind a bar, and a click selects them", r"""
       await openFall101();
       click(byText("button", "Charts", main()));
