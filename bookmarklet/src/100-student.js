@@ -364,28 +364,36 @@ function focusStudent(s) {
   var top = el("div", { style: { display: "flex", gap: "10px", marginBottom: "10px" } });
   top.appendChild(el("img", { src: s.photo || SILHOUETTE, style: {
     width: "78px", height: "78px", objectFit: "cover", borderRadius: "7px", border: "1px solid #d8dde5" } }));
-  var facts = el("div", { style: { fontSize: "12px", lineHeight: "1.6", minWidth: "0" } });
+  /* Two columns, paired so the short facts sit side by side, and the long
+   * ones (an email, the advisors) across both. One column a line put the
+   * schedule and transcript a screen further down than they need be. A pane
+   * dragged narrow falls back to one column. */
+  var facts = el("div", { "data-bc-facts": "1", style: { fontSize: "12px", lineHeight: "1.5",
+    minWidth: "0", flex: "1 1 auto", display: "grid", columnGap: "14px", rowGap: "1px",
+    gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", alignContent: "start" } });
   var here = semestersHere(s.admit, curTerm());
-  [["UIN", s.uin], ["Major", (s.majors || []).join(" / ")], ["College", s.college],
-   ["Standing", s.standing], ["Admitted", s.admit],
+  [["UIN", s.uin], ["Standing", s.standing],
+   ["Major", (s.majors || []).join(" / ")], ["College", s.college],
+   ["Admitted", s.admit],
    // The table's Semesters and Year columns, in words.
    ["Here", here == null ? "" : yearLabel(yearHere(here)) + ", " +
      (here ? here + " semester" + (here === 1 ? "" : "s") + " before this one" : "first semester")],
-   ["Email", s.email]]
+   ["Email", s.email, true]]
     .forEach(function (kv) {
       if (!kv[1]) return;
-      var r = el("div");
+      var r = el("div", { style: kv[2] ? { gridColumn: "1 / -1", overflowWrap: "anywhere" }
+                                       : { overflowWrap: "anywhere" } });
       r.appendChild(el("span", { text: kv[0] + ": ", style: { color: "#6b7280" } }));
       r.appendChild(el("span", { text: kv[1] }));
       facts.appendChild(r);
     });
-  var adv = el("div");
+  var adv = el("div", { style: { gridColumn: "1 / -1" } });
   facts.appendChild(adv);
   advisorsShown = { s: s, box: adv };
   drawAdvisors(adv, s);
   if (s.confidential)
     facts.appendChild(el("div", { text: "Directory information confidential",
-      style: { color: "#b3261e", fontWeight: "600", marginTop: "2px" } }));
+      style: { gridColumn: "1 / -1", color: "#b3261e", fontWeight: "600", marginTop: "2px" } }));
   top.appendChild(facts);
   nodes.push(top);
 
