@@ -84,6 +84,8 @@ function shiftClick(n) {
   if (!n) throw new Error("nothing to shift-click");
   n.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
 }
+// The table's Columns button, whatever count of hidden columns it carries.
+const columnsButton = () => $$("button", main()).filter((b) => /^Columns( · \d+ hidden)?$/.test(text(b)))[0] || null;
 // A sidebar row is in the view when it carries the blue bar.
 const highlighted = (r) => /42, 120, 214|2a78d6/.test(r.style.borderLeft);
 
@@ -321,7 +323,7 @@ CHECKS = [
       await openFall101();
       if (!main().querySelector('button[aria-label="Print photo roster"] svg'))
         return "no print icon";
-      if (byText("button", "Columns", main())) return "Columns offered in the photo grid";
+      if (columnsButton()) return "Columns offered in the photo grid";
       click(byText("button", "Table", main()));
       await waitFor("table", () => main().querySelector("table"));
       const heads = () => $$("th", main()).map((h) => text(h).replace(/[▲▼]\s*$/, "").trim());
@@ -344,7 +346,7 @@ CHECKS = [
       uinGrip().dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 100 }));
       document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 150 }));
       document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-      click(byText("button", "Columns", main()));
+      click(columnsButton());
       const box = (label) => {
         const l = $$("label", main()).filter((n) => text(n) === label)[0];
         return l && l.querySelector('input[type="checkbox"]');
@@ -357,12 +359,12 @@ CHECKS = [
       // Hide Email; it stays hidden across a redraw, and comes back.
       box("Email").click();
       await waitFor("Email gone", () => !heads().includes("Email"));
-      if (!byText("button", "Columns · 1 hidden", main())) return "the button doesn't count it";
+      if (!byText("button", "Columns · 2 hidden", main())) return "the button doesn't count it: " + text(columnsButton());
       click(byText("button", "Photos", main()));
       click(byText("button", "Table", main()));
       await waitFor("table", () => main().querySelector("table"));
       if (heads().includes("Email")) return "Email came back after a redraw";
-      click(byText("button", "Columns · 1 hidden", main()));
+      click(columnsButton());
       await waitFor("the columns menu", () => box("Email"));
       box("Email").click();
       await waitFor("Email back", () => heads().includes("Email"));
@@ -379,7 +381,7 @@ CHECKS = [
       if (plain.length) return "no icon on: " + plain.join(", ");
       click(byText("button", "Table", main()));
       await waitFor("table", () => main().querySelector("table"));
-      if (!byText("button", "Columns", main()).querySelector("svg")) return "no icon on Columns";
+      if (!columnsButton().querySelector("svg")) return "no icon on Columns";
       click(byText("button", "Photos", main()));
       return true;
     """),
@@ -421,7 +423,7 @@ CHECKS = [
         return "after a redraw: " + heads().join("|");
 
       // In the Columns menu, UIN dragged below the last row goes last.
-      click(byText("button", "Columns", main()));
+      click(columnsButton());
       const row = (key) => main().querySelector('[data-bc-col="' + key + '"]');
       await waitFor("the columns menu", () => row("uin"));
       drag(row("uin"), row("year"), "after");
@@ -545,8 +547,6 @@ CHECKS = [
       if (semestersHere("", "202610") !== null) return "no admit term should be unknown";
       if (semestersHere("Fall 2027", "202610") !== null) return "a later admit term should be unknown";
       if (yearHere(null) !== null) return "an unknown count has no year";
-      if ([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal).join(",") !== "1st,2nd,3rd,4th,11th,12th,13th,21st,22nd")
-        return "ordinals: " + [1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal).join(",");
       return true;
     """),
 
@@ -560,9 +560,23 @@ CHECKS = [
         if (i < 0) throw new Error("no " + name + " column: " + heads().join("|"));
         return $$("tr", main()).slice(1).map((r) => text(r.children[2].querySelector("b")) + " " + text(r.children[i])).join("|");
       };
+      // Year is shown, as a number; Semesters starts hidden, a tick away in Columns.
+      if (heads().indexOf("Semesters") > -1) return "Semesters is shown before anyone asked for it";
+      if (!/1 hidden/.test(text(byText("button", "Columns · 1 hidden", main())))) return "Columns does not count it hidden";
       // Fall 2026: Jane came in Fall 2024, John in Summer 2024, Mary-Jo in Spring 2025.
+      if (col("Year") !== "Jane A Doe 3|Mary-Jo O'Brien 2|John Smith 3") return "years: " + col("Year");
+      click(byText("button", "Columns · 1 hidden", main()));
+      const semBox = await waitFor("Semesters in Columns", () =>
+        main().querySelector('[data-bc-col="semesters"] input'));
+      if (semBox.checked) return "Semesters is ticked in Columns while hidden";
+      semBox.checked = true;
+      semBox.dispatchEvent(new Event("change"));
+      await waitFor("the Semesters column", () => heads().indexOf("Semesters") > -1);
+      if (JSON.parse(localStorage.getItem("banner_console_colhide")).semesters !== false)
+        return "showing it was not kept: " + localStorage.getItem("banner_console_colhide");
+      click(columnsButton());
+      await waitFor("Columns closed", () => !main().querySelector('[data-bc-col="semesters"]'));
       if (col("Semesters") !== "Jane A Doe 6|Mary-Jo O'Brien 5|John Smith 7") return "semesters: " + col("Semesters");
-      if (col("Year") !== "Jane A Doe 3rd|Mary-Jo O'Brien 2nd|John Smith 3rd") return "years: " + col("Year");
       // The heading says what is counted, since Standing sits two columns away.
       const th = byText("th", "Semesters", main());
       if (!/Fall 2026/.test(th.title) || !/summers/.test(th.title)) return "heading tooltip: " + th.title;
@@ -575,19 +589,19 @@ CHECKS = [
       const chip = await waitFor("the Year here filter", () => containing("button", "Year here", main())[0]);
       click(chip);
       const rows = await waitFor("its menu", () => {
-        const r = $$("label", main()).filter((l) => l.querySelector('input[type="checkbox"]') && / year/.test(text(l)));
+        const r = $$("label", main()).filter((l) => l.querySelector('input[type="checkbox"]') && /^Year \d/.test(text(l)));
         return r.length ? r : null;
       });
-      if (rows.map(text).join(" | ") !== "2nd year1 | 3rd year2") return "year menu: " + rows.map(text).join(" | ");
+      if (rows.map(text).join(" | ") !== "Year 21 | Year 32") return "year menu: " + rows.map(text).join(" | ");
       click(rows[0].querySelector("input"));
       await waitFor("the second-years", () => /1 of 3 students/.test(text(main())));
-      if (col("Year") !== "Mary-Jo O'Brien 2nd") return "filtered: " + col("Year");
+      if (col("Year") !== "Mary-Jo O'Brien 2") return "filtered: " + col("Year");
       click(byText("button", "Clear filters", main()));
       await waitFor("everyone back", () => $$("tr", main()).length === 4);
 
       // The student pane says it in words.
       click($$("tr", main()).filter((r) => /Jane/.test(text(r)))[0]);
-      await waitFor("Jane's pane", () => /Here: 3rd year, 6 semesters before this one/.test(text(rightPane())));
+      await waitFor("Jane's pane", () => /Here: Year 3, 6 semesters before this one/.test(text(rightPane())));
 
       // It follows the term shown: by Spring 2027 Jane has been here one more.
       const sel = app().querySelector("select");
@@ -1121,13 +1135,13 @@ CHECKS = [
         .map((b) => b.getAttribute("data-here") + ":" + b.getAttribute("data-n")).join("|");
       // Fall 2026: Mary-Jo is in her 2nd year here, Jane and John in their 3rd.
       if (bars() !== "2:1|3:2") return "by year: " + bars();
-      if (!/2nd3rdyear here$/.test(text(here()))) return "the year axis: " + text(here());
+      if (!/23year here$/.test(text(here()))) return "the year axis: " + text(here());
 
       // By semester, padded out to whole years and bracketed three at a time.
       click(main().querySelector('[data-bc-hereunit="Semesters"]'));
       await waitFor("by semester", () => /semesters here$/.test(text(here())));
       if (bars() !== "3:0|4:0|5:1|6:1|7:1|8:0") return "by semester: " + bars();
-      if (!/2nd year3rd yearsemesters here$/.test(text(here()))) return "the year brackets: " + text(here());
+      if (!/Year 2Year 3semesters here$/.test(text(here()))) return "the year brackets: " + text(here());
 
       // Pointing at a bar names who is in it, beside it and not over its axis.
       const six = here().querySelector('[data-here="6"]');
@@ -1145,14 +1159,14 @@ CHECKS = [
       await waitFor("by year again", () => /year here$/.test(text(here())) && bars() === "2:1|3:2");
       click(here().querySelector('[data-here="3"]'));
       await waitFor("two selected", () => /2 selected/.test(text(main())));
-      if (!/Selected 2 students: 3rd year here/.test(status())) return "status: " + status();
+      if (!/Selected 2 students: Year 3$/.test(status())) return "status: " + status();
 
       // It follows the filters, and the rest of the charts arrive under it.
       await waitFor("the grades", () => main().querySelector('[data-bc-chart="grades"]'), 15000);
       click(byText("button", "Filter", main()));
       click(await waitFor("the Year here filter", () => containing("button", "Year here", main())[0]));
-      const second = await waitFor("2nd year", () =>
-        $$("label", main()).filter((l) => text(l).indexOf("2nd year") === 0)[0]);
+      const second = await waitFor("Year 2", () =>
+        $$("label", main()).filter((l) => text(l).indexOf("Year 2") === 0)[0]);
       click(second.querySelector("input"));
       await waitFor("Mary-Jo alone", () => /1 of 3 students/.test(text(main())));
       if (bars() !== "2:1") return "filtered: " + bars();
@@ -2595,7 +2609,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, ordinal, courseTally, niceMax };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -2695,7 +2709,7 @@ def main() -> int:
                           "freeTimeDoc, plannerLink, parsePathways, pathwayStatus, "
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
                           "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
-                          "semestersHere, yearHere, ordinal, "
+                          "semestersHere, yearHere, "
                           "courseTally, niceMax} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)

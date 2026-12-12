@@ -30,11 +30,11 @@ Or switch to a table — sortable, with resizable columns — when you are readi
 rather than recognising. Drag a column's heading to move it, or drag its row in
 **Columns**, which also hides the ones you don't need and resets the widths and
 the order; double-click a column's edge to reset just that one. Name stays first.
-Two columns say how long a student has been here by the term shown.
-**Semesters** counts the terms since the one they were admitted in, summers
-included, and **Year** is that count at three to a year: under three semesters
-is a 1st year, under six a 2nd. Standing is Banner's count of credits, which
-transfer credit moves; these two are the calendar's.
+**Year** says how long a student has been here by the term shown: the terms
+since the one they were admitted in, summers included, at three to a year, so
+under three is year 1 and under six year 2. **Semesters**, hidden until you tick
+it in Columns, is that count of terms itself. Standing is Banner's count of
+credits, which transfer credit moves; these two are the calendar's.
 Shift-click more classes or groups in the sidebar to see them as one roster,
 each student once, with the table saying which of them each came from.
 Under **Filter**, narrow any of these by major (a double major counts under

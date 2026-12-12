@@ -369,7 +369,7 @@ function focusStudent(s) {
   [["UIN", s.uin], ["Major", (s.majors || []).join(" / ")], ["College", s.college],
    ["Standing", s.standing], ["Admitted", s.admit],
    // The table's Semesters and Year columns, in words.
-   ["Here", here == null ? "" : ordinal(yearHere(here)) + " year, " +
+   ["Here", here == null ? "" : yearLabel(yearHere(here)) + ", " +
      (here ? here + " semester" + (here === 1 ? "" : "s") + " before this one" : "first semester")],
    ["Email", s.email]]
     .forEach(function (kv) {

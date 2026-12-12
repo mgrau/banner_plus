@@ -186,10 +186,8 @@ function semestersHere(admit, termCode) {
 function yearHere(semesters) {
   return semesters == null ? null : Math.floor(semesters / TERMS_A_YEAR) + 1;
 }
-function ordinal(n) {
-  var t = n % 100;
-  return n + (t > 10 && t < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
-}
+// "Year 3", where a number alone would not say what it counts.
+function yearLabel(y) { return "Year " + y; }
 
 /* history: the field needs each student's registration history, which a
  * roster does not carry; the view fetches it the first time it is asked. */
@@ -222,12 +220,16 @@ var FILTER_FIELDS = [
    * names it by the calendar. It moves with the term shown. */
   { key: "here", label: "Year here",
     hint: "Counted from the admit term to the term shown, three terms to a " +
-          "year with the summer: under 3 terms here is 1st year, under 6 is 2nd.",
+          "year with the summer: under 3 terms here is year 1, under 6 is year 2.",
     values: function (s, termCode) {
       var y = yearHere(semestersHere(s.admit, termCode));
-      return [y ? ordinal(y) + " year" : UNKNOWN];
+      return [y ? yearLabel(y) : UNKNOWN];
     },
-    order: function (a, b) { return parseInt(a, 10) - parseInt(b, 10); } },
+    // By the number, so Year 10 follows Year 9, and Unknown goes last.
+    order: function (a, b) {
+      var x = parseInt(a.replace(/\D/g, ""), 10), y = parseInt(b.replace(/\D/g, ""), 10);
+      return (isNaN(x) ? 1e9 : x) - (isNaN(y) ? 1e9 : y);
+    } },
   /* Withdrawals count. A W or WF is still a registration in that class, and
    * who withdrew is often the reason for asking: leaving them out made a
    * student who withdrew look as though they had never enrolled. */

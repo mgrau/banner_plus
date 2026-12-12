@@ -481,8 +481,8 @@ function hereChart(tally) {
     lineHeight: "16px" } });
   tally.bars.forEach(function (b) {
     var n = b.students.length;
-    var name = byYear ? ordinal(b.value) : String(b.value);
-    var title = byYear ? ordinal(b.value) + " year here" : plural(b.value, "semester") + " here";
+    var name = String(b.value);
+    var title = byYear ? yearLabel(b.value) : plural(b.value, "semester") + " here";
     var col = el("div", { "data-here": String(b.value), "data-n": String(n), style: {
       flex: "0 0 " + slot + "px", height: "100%", display: "flex", flexDirection: "column",
       alignItems: "center", justifyContent: "flex-end" } });
@@ -514,7 +514,7 @@ function hereChart(tally) {
   // By semester, a bracket under each three: the years the other view counts.
   var years = el("div", { style: { display: "flex", fontSize: "10.5px", color: "#6b7280" } });
   for (var i = 0; i < tally.bars.length; i += TERMS_A_YEAR) {
-    years.appendChild(el("div", { text: ordinal(yearHere(tally.bars[i].value)) + " year", style: {
+    years.appendChild(el("div", { text: yearLabel(yearHere(tally.bars[i].value)), style: {
       flex: "0 0 " + (slot * TERMS_A_YEAR - 6) + "px", margin: "2px 3px 0", textAlign: "center",
       borderTop: "1px solid #c7d0dd", paddingTop: "1px", whiteSpace: "nowrap" } }));
   }
