@@ -268,6 +268,45 @@ function tickMenu(m) {
       search.setSelectionRange(search.value.length, search.value.length);
     }, 0);
   }
+  /* An order to choose, where the menu offers one: m.sorts is a list of
+   * {key, label, cmp}, m.sort() names the one in use and m.setSort(key)
+   * changes it. Changing it redraws the list only, like a tick. */
+  var sortBtns = [];
+  function paintSort() {
+    sortBtns.forEach(function (p) {
+      var on = m.sort() === p.key;
+      p.b.setAttribute("aria-pressed", on ? "true" : "false");
+      p.b.style.background = on ? "#2a78d6" : "#fff";
+      p.b.style.color = on ? "#fff" : "#41556f";
+      p.b.style.fontWeight = on ? "600" : "400";
+    });
+  }
+  if (m.sorts) {
+    var sortRow = el("div", { style: { display: "flex", alignItems: "center", gap: "6px",
+      padding: "0 12px 6px", fontSize: "11px", color: "#6b7280", flex: "0 0 auto" } });
+    sortRow.appendChild(el("span", { text: "Sort" }));
+    var seg = el("div", { style: { display: "flex", border: "1px solid #c7d0dd",
+      borderRadius: "6px", overflow: "hidden" } });
+    m.sorts.forEach(function (o, i) {
+      var b = el("button", { text: o.label, style: { padding: "2px 8px", border: "0",
+        borderLeft: i ? "1px solid #c7d0dd" : "0", cursor: "pointer", font: "inherit",
+        fontSize: "11px" } });
+      b.setAttribute("data-bc-sort", o.key);
+      b.onclick = function () {
+        if (m.sort() === o.key) return;
+        m.setSort(o.key);
+        paintSort();
+        drawList();
+        list.scrollTop = 0;
+      };
+      sortBtns.push({ key: o.key, b: b });
+      seg.appendChild(b);
+    });
+    sortRow.appendChild(seg);
+    paintSort();
+    menu.appendChild(sortRow);
+  }
+
   var list = el("div", { style: { overflowY: "auto", flex: "1 1 auto" } });
   menu.appendChild(list);
 
@@ -289,6 +328,8 @@ function tickMenu(m) {
     var q = squash(search ? search.value : "");
     var picked = m.picked();
     var shown = opts.filter(function (o) { return !q || squash(o.value).indexOf(q) > -1; });
+    var order = m.sorts && m.sorts.filter(function (o) { return o.key === m.sort(); })[0];
+    if (order) shown.sort(order.cmp);
     if (!shown.length) {
       list.appendChild(el("div", { text: "No match",
         style: { padding: "6px 12px", color: "#9aa1ab" } }));

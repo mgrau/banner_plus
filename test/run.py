@@ -1235,6 +1235,21 @@ CHECKS = [
       await waitFor("the list", () => item("PHYS 420"));
       // Each course with how many of the students shown have taken it.
       if (text(item("PHYS 232")) !== "PHYS 2322") return "PHYS 232 in the list: " + text(item("PHYS 232"));
+      // Most taken first to begin with, ties by code; or by code alone, and kept.
+      const order = () => $$("label", main()).filter((l) => /^[A-Z]{3,4} \d/.test(text(l)))
+        .map((l) => text(l).replace(/^([A-Z]{3,4} \d+\S*?)(\d+)$/, "$1:$2"));
+      const counts = order().map((o) => +o.split(":")[1]);
+      if (counts.some((n, i) => i && n > counts[i - 1])) return "not most taken first: " + order().join(" ");
+      const sortBtn = (k) => main().querySelector('[data-bc-sort="' + k + '"]');
+      if (sortBtn("n").getAttribute("aria-pressed") !== "true") return "Most students is not the sort shown";
+      click(sortBtn("code"));
+      await waitFor("A to Z", () => sortBtn("code").getAttribute("aria-pressed") === "true");
+      const codes = order().map((o) => o.split(":")[0]);
+      if (codes.join() !== codes.slice().sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join())
+        return "not by code: " + codes.join(" ");
+      if (localStorage.getItem("banner_console_chartsort") !== "code") return "the sort was not kept";
+      click(sortBtn("n"));
+      await waitFor("most students again", () => sortBtn("n").getAttribute("aria-pressed") === "true");
       if (!item("PHYS 232").querySelector("input").checked || item("PHYS 420").querySelector("input").checked)
         return "the list does not show what is charted";
 
