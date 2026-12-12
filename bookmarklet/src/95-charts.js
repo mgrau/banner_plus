@@ -14,9 +14,12 @@
  * courses are picked by the reader and there is no telling how many: six
  * lines can be told apart and twelve cannot, and a grid does not care.
  *
- * Every bar is one colour. What a bar stands for is where it sits, and the
- * letter under it; colour is kept for the one distinction position does not
- * make, a withdrawal from a grade.
+ * What a bar stands for is where it sits, and the letter or number under it;
+ * colour says it again, so a page of histograms can be read at a glance.
+ * Grades run from blue through a grey C to red, the two ends of one scale,
+ * and a withdrawal is a darker grey, off the scale as it is off the letters.
+ * The years here are one blue, darker the longer the student has been here,
+ * which carries the year into the view by semester.
  *
  * The counting is courseTally in 40-domain. It reads registration histories,
  * so the view asks for everyone's, as the pathway columns do.
@@ -60,16 +63,35 @@ function chartCourses(taken) {
 
 // Geometry, in pixels. The grade bars set the column: six of them, or seven.
 var CH_LABEL = 176;            // the course column
-var CH_PAD = 9;                // either side of a cell
-var CH_SLOT = 12;              // a grade bar and the gap after it
-var CH_BAR = 10;
-var CH_WGAP = 6;               // before W, which is not a grade
-var CH_TOP = 6, CH_NLINE = 15, CH_PLOT = 40;   // a grade cell, top to baseline
-var CH_EPLOT = 40;             // the tallest enrolment bar
-var CH_BLUE = "#2a78d6", CH_BLUE_ON = "#1d5fae";
+var CH_PAD = 10;               // either side of a cell
+var CH_SLOT = 19;              // a grade bar and the gap after it
+var CH_BAR = 15;
+var CH_WGAP = 9;               // before W, which is not a grade
+var CH_TOP = 6, CH_NLINE = 16, CH_PLOT = 76;   // a grade cell, top to baseline
+var CH_LETTERS = 15;           // the letters under the bars
+var CH_EPLOT = 76;             // the tallest enrolment bar
+var CH_BLUE = "#2a78d6";
 // Withdrawals and off-scale grades: 3.6:1 on white, where the lighter greys
 // the console uses for text would not be seen as a bar.
-var CH_GREY = "#7d8794", CH_GREY_ON = "#5b6675";
+var CH_GREY = "#7d8794";
+
+/* A grade's colour: a diverging scale, blue for A and B, red for D and F,
+ * with C a neutral grey between them. Checked with a colour-vision simulator:
+ * each neighbour stays apart under the common colour blindnesses, and the
+ * letter under every bar says it anyway. */
+var GRADE_COLOR = { A: "#0f4a96", B: "#4f97ea", C: "#aab0b8", D: "#ec7676", F: "#b8262a",
+                    W: CH_GREY, Other: CH_GREY };
+
+/* A year here's colour: one blue, light to dark, the fifth year on all one
+ * shade. The lightest still stands out from white. */
+var YEAR_COLOR = ["#84b9f3", "#519ced", "#2370cd", "#1757ac", "#0e3d7e"];
+function yearColor(y) { return YEAR_COLOR[Math.max(0, Math.min(y, YEAR_COLOR.length) - 1)]; }
+
+// A colour chip, for a tooltip line or a legend.
+function chartChip(color) {
+  return el("span", { style: { display: "inline-block", width: "9px", height: "9px",
+    borderRadius: "2px", background: color, flex: "0 0 auto", alignSelf: "center" } });
+}
 
 function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
 
@@ -118,10 +140,11 @@ function tipNames(list, bar) {
   return names + (list.length > CHART_NAMES ? ", and " + (list.length - CHART_NAMES) + " more" : "");
 }
 
-function tipLine(head, n, names, strong, headW) {
+function tipLine(head, n, names, strong, headW, color) {
   var r = el("div", { style: { display: "flex", gap: "8px", alignItems: "baseline",
     background: strong ? "#e7f0fd" : "transparent", borderRadius: "4px",
     margin: "0 -4px", padding: "0 4px" } });
+  if (color !== undefined) r.appendChild(color ? chartChip(color) : el("span", { style: { width: "9px", flex: "0 0 auto" } }));
   r.appendChild(el("span", { text: head, style: { flex: "0 0 auto", minWidth: headW + "px", color: "#6b7280" } }));
   r.appendChild(el("b", { text: String(n), style: { flex: "0 0 auto", minWidth: "16px",
     textAlign: "right", fontVariantNumeric: "tabular-nums" } }));
@@ -141,10 +164,10 @@ function cellTip(title, cell, bar, grades) {
     var headW = cell.pending.length ? 70 : cell.bars.Other ? 34 : 12;
     GRADE_BARS.forEach(function (b) {
       if (cell.bars[b])
-        out.push(tipLine(b, cell.bars[b].length, tipNames(cell.bars[b], b), b === bar, headW));
+        out.push(tipLine(b, cell.bars[b].length, tipNames(cell.bars[b], b), b === bar, headW, GRADE_COLOR[b]));
     });
     if (cell.pending.length)
-      out.push(tipLine("No grade yet", cell.pending.length, tipNames(cell.pending), false, headW));
+      out.push(tipLine("No grade yet", cell.pending.length, tipNames(cell.pending), false, headW, null));
   } else {
     out.push(el("div", { text: tipNames(cell.students), style: { color: "#41556f" } }));
   }
@@ -299,7 +322,7 @@ function courseLabel(row, height, ticks) {
   // two figures, level with the top line and the baseline, are it.
   (ticks || []).forEach(function (t) {
     box.appendChild(el("div", { text: String(t.v), style: { position: "absolute", right: "5px",
-      top: t.y - 6 + "px", fontSize: "9.5px", lineHeight: "12px", color: "#6b7280",
+      top: t.y - 6 + "px", fontSize: "10.5px", lineHeight: "12px", color: "#6b7280",
       fontVariantNumeric: "tabular-nums" } }));
   });
   return box;
@@ -309,7 +332,7 @@ function courseLabel(row, height, ticks) {
  * read. One scale for the whole grid, because how a course's numbers stand
  * against another's is half of what is being asked. */
 function enrolmentGrid(tally, colW) {
-  var max = 1, rowH = CH_TOP + 14 + CH_EPLOT + 8;
+  var max = 1, rowH = CH_TOP + 16 + CH_EPLOT + 8;
   tally.courses.forEach(function (row) {
     tally.semesters.forEach(function (sem) {
       if (row.cells[sem.key]) max = Math.max(max, row.cells[sem.key].n);
@@ -319,17 +342,30 @@ function enrolmentGrid(tally, colW) {
     function (row) { return courseLabel(row, rowH); },
     function (row, sem, cell) {
       var td = el("td", { tabindex: "0", "data-n": String(cell.n),
-        "aria-label": row.course + ", " + sem.label + ": " + plural(cell.n, "student") + " registered" });
+        "aria-label": row.course + ", " + sem.label + ": " + plural(cell.n, "student") + " registered" +
+          ((cell.bars.W || []).length ? ", " + cell.bars.W.length + " withdrew" : "") });
       var box = el("div", { style: { height: rowH + "px", boxSizing: "border-box",
         display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end",
         paddingBottom: "8px" } });
       var h = Math.max(2, Math.round(cell.n / max * CH_EPLOT));
-      box.appendChild(el("div", { text: String(cell.n), style: { fontSize: "11px", fontWeight: "600",
-        color: "#16191f", lineHeight: "14px" } }));
-      box.appendChild(el("div", { style: { width: "20px", height: h + "px", background: CH_BLUE,
-        borderRadius: Math.min(4, h) + "px " + Math.min(4, h) + "px 0 0" } }));
+      // Those who withdrew are the grey on top, so a course people drop
+      // shows it before anybody points at it.
+      var w = (cell.bars.W || []).length;
+      var hw = w ? Math.max(2, Math.round(w / cell.n * h)) : 0;
+      if (hw && hw > h - 2) hw = w === cell.n ? h : h - 2;
+      box.appendChild(el("div", { text: String(cell.n), style: { fontSize: "12px", fontWeight: "600",
+        color: "#16191f", lineHeight: "16px" } }));
+      var radius = Math.min(4, h) + "px " + Math.min(4, h) + "px 0 0";
+      var bar = el("div", { style: { width: "30px", height: h + "px", display: "flex",
+        flexDirection: "column", borderRadius: radius, overflow: "hidden" } });
+      if (hw) bar.appendChild(el("div", { "data-withdrawn": String(w), style: {
+        flex: "0 0 " + hw + "px", background: CH_GREY,
+        // A hair of white between the two, so they read as two parts.
+        borderBottom: hw < h ? "1px solid #fff" : "0", boxSizing: "border-box" } }));
+      if (hw < h) bar.appendChild(el("div", { style: { flex: "1 1 auto", background: CH_BLUE } }));
+      box.appendChild(bar);
       // The baseline, a hair wider than the bar standing on it.
-      box.appendChild(el("div", { style: { width: "44px", height: "1px", background: "#c7d0dd" } }));
+      box.appendChild(el("div", { style: { width: "60px", height: "1px", background: "#c7d0dd" } }));
       td.appendChild(box);
       chartHot(td, td, "#f1f6fd",
         function () { return cellTip(row.course + " · " + sem.label, cell, null, false); },
@@ -368,7 +404,7 @@ function gradeCell(row, semLabel, cell, bars, max, ownAxis) {
   var nGraded = cell.n - cell.pending.length;
   box.appendChild(el("div", { text: "n = " + cell.n +
       (cell.pending.length && nGraded ? " · " + cell.pending.length + " no grade yet" : ""),
-    style: { height: CH_NLINE + "px", lineHeight: CH_NLINE + "px", fontSize: "10px", color: "#6b7280",
+    style: { height: CH_NLINE + "px", lineHeight: CH_NLINE + "px", fontSize: "11px", color: "#6b7280",
              whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }));
 
   var plot = el("div", { style: { height: CH_PLOT + "px", display: "flex", alignItems: "flex-end",
@@ -381,10 +417,9 @@ function gradeCell(row, semLabel, cell, bars, max, ownAxis) {
     plot.style.justifyContent = "center";
     plot.appendChild(el("span", { text: "no grades yet", style: { color: "#9aa1ab", fontSize: "10px" } }));
   }
-  var letters = el("div", { style: { display: "flex", height: "13px", lineHeight: "13px",
-    fontSize: "9.5px", color: "#6b7280" } });
+  var letters = el("div", { style: { display: "flex", height: CH_LETTERS + "px",
+    lineHeight: CH_LETTERS + "px", fontSize: "11px", color: "#6b7280" } });
   bars.forEach(function (b) {
-    var grey = b === "W" || b === "Other";
     var lead = b === "W" ? CH_WGAP + "px" : "0";
     if (!nGraded) return;
     letters.appendChild(el("span", { text: b === "Other" ? "?" : b, style: { flex: "0 0 " + CH_SLOT + "px",
@@ -398,8 +433,7 @@ function gradeCell(row, semLabel, cell, bars, max, ownAxis) {
     if (list.length) {
       var h = Math.max(2, Math.round(list.length / max * (CH_PLOT - 2)));
       var fill = el("div", { style: { width: CH_BAR + "px", height: h + "px",
-        background: grey ? CH_GREY : CH_BLUE,
-        borderRadius: Math.min(3, h) + "px " + Math.min(3, h) + "px 0 0" } });
+        background: GRADE_COLOR[b], borderRadius: Math.min(4, h) + "px " + Math.min(4, h) + "px 0 0" } });
       slot.appendChild(fill);
       chartHot(slot, td, null,
         function () { return cellTip(row.course + " · " + semLabel, cell, b, true); },
@@ -409,11 +443,11 @@ function gradeCell(row, semLabel, cell, bars, max, ownAxis) {
       // its own tint while the pointer is anywhere inside it.
       var over = slot.onmouseenter, out = slot.onmouseleave;
       slot.onmouseenter = function () {
-        fill.style.background = grey ? CH_GREY_ON : CH_BLUE_ON;
+        fill.style.filter = "brightness(0.8)";
         over();
       };
       slot.onmouseleave = function () {
-        fill.style.background = grey ? CH_GREY : CH_BLUE;
+        fill.style.filter = "";
         out();
         td.onmouseenter();
       };
@@ -423,7 +457,7 @@ function gradeCell(row, semLabel, cell, bars, max, ownAxis) {
   // "All semesters" is on a scale of its own, so it carries its own top.
   if (ownAxis && nGraded)
     plot.appendChild(el("div", { text: String(max), style: { position: "absolute", left: "100%",
-      marginLeft: "3px", top: "-7px", fontSize: "9.5px", lineHeight: "12px", color: "#6b7280",
+      marginLeft: "3px", top: "-7px", fontSize: "10.5px", lineHeight: "12px", color: "#6b7280",
       fontVariantNumeric: "tabular-nums" } }));
   box.appendChild(plot);
   box.appendChild(letters);
@@ -447,7 +481,7 @@ function maxBar(cell) {
  * read, and a seminar beside a service course would otherwise be a smear
  * along the baseline. */
 function gradesGrid(tally, colW, bars) {
-  var rowH = CH_TOP + CH_NLINE + CH_PLOT + 13 + 5;
+  var rowH = CH_TOP + CH_NLINE + CH_PLOT + CH_LETTERS + 5;
   var maxOf = {};
   tally.courses.forEach(function (row) {
     var m = 0;
@@ -475,17 +509,17 @@ function gradesGrid(tally, colW, bars) {
  * it is drawn at once, above the charts that wait for registrations.
  */
 var chartHereYears = true;     // by year, or by semester
-var HERE_PLOT = 56;            // the tallest bar
+var HERE_PLOT = 120;           // the tallest bar
 
 function hereChart(tally) {
   var byYear = chartHereYears, max = 1;
-  var slot = byYear ? 54 : 30, barW = byYear ? 24 : 18;
+  var slot = byYear ? 76 : 40, barW = byYear ? 40 : 26;
   tally.bars.forEach(function (b) { max = Math.max(max, b.students.length); });
   var box = el("div", { "data-bc-chart": "here", style: { display: "inline-block" } });
   var plot = el("div", { style: { display: "flex", alignItems: "flex-end",
     height: HERE_PLOT + 18 + "px", borderBottom: "1px solid #c7d0dd" } });
-  var names = el("div", { style: { display: "flex", fontSize: "10.5px", color: "#6b7280",
-    lineHeight: "16px" } });
+  var names = el("div", { style: { display: "flex", fontSize: "11.5px", color: "#6b7280",
+    lineHeight: "17px" } });
   tally.bars.forEach(function (b) {
     var n = b.students.length;
     var name = String(b.value);
@@ -497,9 +531,10 @@ function hereChart(tally) {
       var h = Math.max(2, Math.round(n / max * HERE_PLOT));
       col.setAttribute("tabindex", "0");
       col.setAttribute("aria-label", title + ": " + plural(n, "student"));
-      col.appendChild(el("div", { text: String(n), style: { fontSize: "11px", fontWeight: "600",
-        color: "#16191f", lineHeight: "14px" } }));
-      col.appendChild(el("div", { style: { width: barW + "px", height: h + "px", background: CH_BLUE,
+      col.appendChild(el("div", { text: String(n), style: { fontSize: "12px", fontWeight: "600",
+        color: "#16191f", lineHeight: "16px" } }));
+      col.appendChild(el("div", { style: { width: barW + "px", height: h + "px",
+        background: yearColor(byYear ? b.value : yearHere(b.value)),
         borderRadius: Math.min(4, h) + "px " + Math.min(4, h) + "px 0 0" } }));
       chartHot(col, col, "#f1f6fd", function () {
         return [el("div", { text: title, style: { fontWeight: "700" } }),

@@ -1106,6 +1106,19 @@ CHECKS = [
       if (bar("MATH 211", "Summer 2025", "B") !== 1) return "B+ is not counted under B";
       if (bar("MATH 212", "Fall 2026", "W") !== 1) return "a W is not under W";
       if (bar("CHEM 121", "Fall 2026", "W") !== 1) return "a WF is not under W";
+      // Each grade has its colour, and a withdrawal is grey.
+      const fill = (course, sem, g) => getComputedStyle(cell("grades", course, sem)
+        .querySelector('[data-grade="' + g + '"]').firstChild).backgroundColor;
+      if (fill("PHYS 232", "Spring 2026", "A") !== "rgb(15, 74, 150)" ||
+          fill("PHYS 232", "Spring 2026", "B") !== "rgb(79, 151, 234)" ||
+          fill("MATH 212", "Fall 2026", "W") !== "rgb(125, 135, 148)")
+        return "grade colours: A " + fill("PHYS 232", "Spring 2026", "A") + ", B " +
+          fill("PHYS 232", "Spring 2026", "B") + ", W " + fill("MATH 212", "Fall 2026", "W");
+      // Enrolment shows the withdrawals in grey on top of its bar.
+      const withdrawn = (course, sem) => cell("enrolment", course, sem).querySelector("[data-withdrawn]");
+      if (!withdrawn("MATH 212", "Fall 2026") || withdrawn("MATH 212", "Fall 2026").getAttribute("data-withdrawn") !== "1")
+        return "MATH 212's withdrawal is not shown on its enrolment bar";
+      if (withdrawn("PHYS 232", "Spring 2026")) return "PHYS 232 shows a withdrawal nobody made";
       // A term under way has students and no grades, and says so.
       if (!/n = 2/.test(text(cell("grades", "PHYS 101", "Fall 2026"))) ||
           !/no grades yet/.test(text(cell("grades", "PHYS 101", "Fall 2026"))))
@@ -1145,6 +1158,10 @@ CHECKS = [
       // Fall 2026: Mary-Jo is in her 2nd year here, Jane and John in their 3rd.
       if (bars() !== "2:1|3:2") return "by year: " + bars();
       if (!/23year here$/.test(text(here()))) return "the year axis: " + text(here());
+      // Each year its own shade, darker the longer they've been here.
+      const shade = (v) => getComputedStyle(here().querySelector('[data-here="' + v + '"]').lastChild).backgroundColor;
+      if (shade(2) !== "rgb(81, 156, 237)" || shade(3) !== "rgb(35, 112, 205)")
+        return "year colours: " + shade(2) + ", " + shade(3);
 
       // By semester, padded out to whole years and bracketed three at a time.
       click(main().querySelector('[data-bc-hereunit="Semesters"]'));
