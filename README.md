@@ -130,16 +130,17 @@ names who is free and who is not.
 **Charts.** The third view of a roster, beside Photos and Table: what the
 students shown have taken, and how it went. A row per course and a column per
 semester, twice over. **Enrolment by semester** is how many of these students
-registered for the course each semester, and **Grades by semester** is a small
-histogram of the grades they got, with every semester together at the end of
-the row. It opens on the six courses most of them have taken. **Courses** picks
+registered for the course each semester, with those who withdrew in grey at
+the top of the bar, and **Grades by semester** is a histogram of the grades
+they got, with every semester together at the end of the row. Grades are
+coloured from blue for an A, through grey for a C, to red for an F. It opens on the six courses most of them have taken. **Courses** picks
 others from a searchable list, sorted by how many of the students shown took
 each or by course code, and the picks are remembered, as course codes and
 nothing else.
 
 Above the two grids, **Time here** counts the students shown by their year
 here, or by the semesters they have behind them: the table's Year and
-Semesters columns as a chart. It reads the admit term, so it is there before
+Semesters columns as a chart, each year in a deeper blue. It reads the admit term, so it is there before
 the registrations have loaded.
 
 Point at a cell for the names behind it. Click a cell, or one bar of a
