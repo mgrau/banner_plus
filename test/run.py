@@ -602,6 +602,15 @@ CHECKS = [
       // The student pane says it in words.
       click($$("tr", main()).filter((r) => /Jane/.test(text(r)))[0]);
       await waitFor("Jane's pane", () => /Here: Year 3, 6 semesters before this one/.test(text(rightPane())));
+      // Its facts are two columns: UIN beside Standing, and Email across both.
+      const facts = rightPane().querySelector("[data-bc-facts]");
+      const fact = (label) => $$("div", facts).filter((d) => text(d).indexOf(label + ": ") === 0)[0];
+      const top = (label) => Math.round(fact(label).getBoundingClientRect().top);
+      if (top("UIN") !== top("Standing") || top("Major") !== top("College"))
+        return "the facts are not in two columns: " + text(facts);
+      if (top("Standing") >= top("Major")) return "Major is not under UIN and Standing";
+      if (fact("Email").getBoundingClientRect().width < facts.getBoundingClientRect().width - 2)
+        return "Email does not run across both columns";
 
       // It follows the term shown: by Spring 2027 Jane has been here one more.
       const sel = app().querySelector("select");
