@@ -35,6 +35,9 @@ since the one they were admitted in, summers included, at three to a year, so
 under three is year 1 and under six year 2. **Semesters**, hidden until you tick
 it in Columns, is that count of terms itself. Standing is Banner's count of
 credits, which transfer credit moves; these two are the calendar's.
+A class's table also has **Grade**: each student's grade in that class, with a
+chip in the charts' colours. It is the final grade once there is one, and the
+midterm grade, marked as such, until then. Both come from Banner's class list.
 Shift-click more classes or groups in the sidebar to see them as one roster,
 each student once, with the table saying which of them each came from.
 Under **Filter**, narrow any of these by major (a double major counts under

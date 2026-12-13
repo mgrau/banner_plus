@@ -133,8 +133,10 @@ ROSTERS = {"10001": ["900001", "900002", "900003"], "20001": ["900001", "900002"
 # pidm -> [course]. crn 10001/10002 have meeting times; 30001 deliberately does not.
 HISTORY = {
     "900001": [
+        # Midterm grades are in for PHYS 101 (Mary-Jo has hers below); finals are not.
         {"termCode": "202610", "term": "Fall 2026", "crn": "10001", "course": "PHYS 101",
-         "courseTitle": "Introductory Physics", "credits": "4", "finalGrade": ""},
+         "courseTitle": "Introductory Physics", "credits": "4", "finalGrade": "",
+         "midtermGrade": "C-"},
         {"termCode": "202520", "term": "Spring 2026", "crn": "20001", "course": "PHYS 232",
          "courseTitle": "Modern Physics", "credits": "3", "finalGrade": "A"},
         {"termCode": "202430", "term": "Summer 2025", "crn": "30001", "course": "MATH 211",
@@ -153,7 +155,8 @@ HISTORY = {
     ],
     "900003": [
         {"termCode": "202610", "term": "Fall 2026", "crn": "10001", "course": "PHYS 101",
-         "courseTitle": "Introductory Physics", "credits": "4", "finalGrade": ""},
+         "courseTitle": "Introductory Physics", "credits": "4", "finalGrade": "",
+         "midtermGrade": "B+"},
         # Withdrawn this term, once with a W and once with a WF: still
         # registrations in those classes, so the course filter must find her.
         {"termCode": "202610", "term": "Fall 2026", "crn": "10005", "course": "MATH 212",
@@ -382,6 +385,13 @@ def pidm_of(uin: str) -> str | None:
     return None
 
 
+def class_grade(pidm: str, crn: str, field: str):
+    for c in HISTORY.get(pidm, []):
+        if c["crn"] == crn:
+            return c.get(field) or None
+    return None
+
+
 def curriculum(pidm: str) -> dict:
     s = STUDENTS[pidm]
     return {"primaryCurriculum": {"majorFieldsOfStudy": [{"major": s["major"]}],
@@ -577,7 +587,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 summary.append({"bannerId": s["uin"], "studentName": s["name"],
                                 "studentPidm": p, "classDescription": s["standing"],
                                 "confidentialIndicator": s["confidential"],
-                                "emailAddress": s["email"]})
+                                "emailAddress": s["email"],
+                                # The grades in this class, as the student's
+                                # record has them; null where it has none.
+                                "gradeMidTerm": class_grade(p, q.get("crn", ""), "midtermGrade"),
+                                "gradeFinal": class_grade(p, q.get("crn", ""), "finalGrade")})
             if self.server.roster_shuffled:
                 detail.reverse()
             return self.send_json({"classlistDetail": detail, "classlistSummary": summary})

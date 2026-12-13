@@ -92,6 +92,10 @@ confidentialIndicator  registrationDesc  registrationStatus  registrationSequenc
 gradeMidTerm  gradeFinal  olrStartDate  olrEndDate  termCode  courseReferenceNumber
 ```
 
+The table's Grade column reads `gradeMidTerm` and `gradeFinal` as the
+student's midterm and final grade in this class, and takes null or blank as no
+grade yet.
+
 **Detail rows** (curriculum): `pidm`, `term`, `classCode`, `classDescription`,
 `primaryCurriculum{…}`, `secondaryCurricula[]`. A curriculum holds
 

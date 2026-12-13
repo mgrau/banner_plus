@@ -404,7 +404,7 @@ CHECKS = [
         from.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
       };
       const start = heads().join("|");
-      if (!/^Name\|UIN\|Major/.test(start)) return "unexpected start: " + start;
+      if (!/^Name\|UIN\|Grade\|Major/.test(start)) return "unexpected start: " + start;
 
       // Email, dropped on the left half of UIN, lands before it.
       drag(th("Email"), th("UIN"), "before");
@@ -433,6 +433,43 @@ CHECKS = [
       if (!row("uin")) return "the menu closed after a move";
       click(byText("button", "Reset column order", main()));
       await waitFor("the first order", () => heads().join("|") === start);
+      return true;
+    """),
+
+    ("a class's table shows each student's grade in it, final or midterm", r"""
+      await openFall101();
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      const heads = () => $$("th", main()).map((t) => text(t).replace(/ [▲▼]$/, "")).filter(Boolean);
+      if (heads().slice(0, 3).join("|") !== "Name|UIN|Grade") return "headings: " + heads().join("|");
+      const gradeIdx = () => heads().indexOf("Grade") + 2;      // the tick box and the photo come first
+      const col = () => $$("tr", main()).slice(1)
+        .map((r) => text(r.children[2]) + " " + text(r.children[gradeIdx()])).join("|");
+      // Before finals, the midterm grade, said to be one; John has none.
+      // (John's name cell carries a C: his record is confidential.)
+      if (col() !== "Jane A Doe C- midterm|Mary-Jo O'Brien B+ midterm|John Smith C ") return "fall: " + col();
+      const jane = $$("tr", main())[1].querySelector("[data-bc-grade]");
+      if (!jane || jane.getAttribute("data-bc-grade") !== "C- midterm") return "Jane's grade cell";
+      if (getComputedStyle(jane.firstChild).backgroundColor !== "rgb(170, 176, 184)")
+        return "Jane's chip is not a C's colour: " + getComputedStyle(jane.firstChild).backgroundColor;
+
+      // Sorted by grade: best first, and the blank last.
+      click($$("th", main()).filter((t) => /^Grade/.test(text(t)))[0]);
+      await waitFor("sorted by grade", () => /^Grade ▲/.test(text($$("th", main()).filter((t) => /^Grade/.test(text(t)))[0])));
+      if (col() !== "Mary-Jo O'Brien B+ midterm|Jane A Doe C- midterm|John Smith C ") return "sorted: " + col();
+
+      // Several classes at once have no one grade to show.
+      shiftClick(sectionRows()[1]);
+      await waitFor("both rosters", () => $$("tr", main()).length === 5, 9000);
+      if (heads().indexOf("Grade") > -1) return "a view of two classes has a Grade column";
+
+      // A finished term has finals.
+      const sel = app().querySelector("select");
+      sel.value = "202520";
+      sel.dispatchEvent(new Event("change"));
+      click(await waitFor("PHYS 232", () => sectionRows().filter((r) => /PHYS 232/.test(text(r)))[0], 9000));
+      await waitFor("its table", () => $$("tr", main()).length === 3 && /Grade/.test(text(main().querySelector("tr"))), 9000);
+      if (col() !== "Jane A Doe A|John Smith C B") return "spring: " + col();
       return true;
     """),
 

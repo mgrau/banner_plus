@@ -253,6 +253,8 @@ function fetchRoster(term, crn) {
           standing: s.classDescription || d.classDescription || "",
           confidential: s.confidentialIndicator === true,
           email: s.emailAddress || "", crn: String(crn), term: String(term),
+          // Their grades in this class, which the class list carries: see classGrade.
+          classMidterm: gradeText(s.gradeMidTerm), classFinal: gradeText(s.gradeFinal),
           photo: null, history: null
         });
       }
