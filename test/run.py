@@ -1184,7 +1184,14 @@ CHECKS = [
       const steps = $$("[data-step]", ret).map((c) => c.getAttribute("data-step") + ":" +
         c.getAttribute("data-enrolled") + "/" + c.getAttribute("data-eligible")).join(" ");
       if (steps !== "1:3/3 2:2/2") return "retention: " + steps;
-      if (!/100%of 3/.test(text(ret.querySelector('[data-step="1"]')))) return "semester 1's label: " + text(ret.querySelector('[data-step="1"]'));
+      if (!/100%3 of 3/.test(text(ret.querySelector('[data-step="1"]')))) return "semester 1's label: " + text(ret.querySelector('[data-step="1"]'));
+      // Shares are of the three who started. Mary-Jo started this fall, so
+      // has not had a semester 2: hatched, not counted as gone.
+      const two = ret.querySelector('[data-step="2"]');
+      if (!/67%2 of 3/.test(text(two))) return "semester 2's label: " + text(two);
+      if (!two.querySelector('[data-not-yet="1"]') || two.querySelector("[data-away]")) return "semester 2's parts";
+      if (two.lastChild.offsetHeight !== ret.querySelector('[data-step="1"]').lastChild.offsetHeight)
+        return "the bars are not all the height of the start";
       // GPA: Jane's and John's after their first semester, Spring 2026. Jane's
       // summer B+ before it counts; Mary-Jo has no grade yet, and Fall 2026 has none.
       const gpa = main().querySelector('[data-bc-chart="gpa"]');
@@ -1462,6 +1469,10 @@ CHECKS = [
       if (shape(fall) !== "1:2/2 2:0/2 3:2/2 4:1/1 5:0/1") return "Fall 2026: " + shape(fall);
       if (fall.steps[1].away.map((s) => s.name).join() !== "A,B") return "away in semester 2: " + fall.steps[1].away.map((s) => s.name).join();
       if (fall.unknown.map((s) => s.name).join() !== "C,D") return "unknown: " + fall.unknown.map((s) => s.name).join();
+      // Two started; by semester 4 only A has had that many, so B is not there yet.
+      if (fall.start !== 2) return "start: " + fall.start;
+      if (fall.steps[3].notYet.map((s) => s.name).join() !== "B" || fall.steps[0].notYet.length)
+        return "not yet: " + fall.steps.map((st) => st.notYet.length).join();
       // A summer shown counts up to the spring before it.
       const summer = retentionTally([A, B], "202530");
       if (shape(summer) !== "1:2/2 2:0/2 3:1/1 4:1/1") return "Summer 2026: " + shape(summer);
