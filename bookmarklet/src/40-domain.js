@@ -521,17 +521,20 @@ function firstOf(set) {
 
 /* Retention: for each semester from the start, the students who have had
  * that many (eligible), and which of them registered in it (enrolled) or did
- * not (away). Semester 1 is everyone, by definition. A student who misses
- * one and comes back is away for that one only. unknown is whoever has no
- * registration to start from by the term shown: no history, or none yet.
+ * not (away); notYet is the rest of the group, who started too recently to
+ * have had it. Semester 1 is everyone, by definition, and is the number the
+ * chart takes its shares of. A student who misses one and comes back is away
+ * for that one only. unknown is whoever has no registration to start from by
+ * the term shown: no history, or none yet.
  *
  * The history cannot tell a graduate from someone who left: both stop
  * registering. */
 function retentionTally(students, termCode) {
-  var last = lastRegular(termCode), steps = [], unknown = [];
+  var last = lastRegular(termCode), steps = [], unknown = [], known = [];
   students.forEach(function (s) {
     var on = s.history ? regularTermsOf(s) : {}, start = firstOf(on);
     if (start === null || last === null || start > last) { unknown.push(s); return; }
+    known.push(s);
     for (var i = start; i <= last; i++) {
       var st = steps[i - start] || (steps[i - start] =
         { step: i - start + 1, eligible: [], enrolled: [], away: [] });
@@ -539,7 +542,10 @@ function retentionTally(students, termCode) {
       (on[i] ? st.enrolled : st.away).push(s);
     }
   });
-  return { steps: steps, unknown: unknown };
+  steps.forEach(function (st) {
+    st.notYet = known.filter(function (s) { return st.eligible.indexOf(s) < 0; });
+  });
+  return { steps: steps, unknown: unknown, start: known.length };
 }
 
 /* Cumulative GPA, semester by semester from each student's start, as

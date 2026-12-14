@@ -6,7 +6,7 @@
  * histories, so they wait for those. The counting is in 40-domain.
  */
 
-var RET_PLOT = 120;            // the tallest retention bar
+var RET_PLOT = 120;            // every retention bar: the group that started
 
 function cohortCard(title, sub, body) {
   var card = el("div", { style: { background: "#fff", borderRadius: "8px",
@@ -20,50 +20,61 @@ function cohortCard(title, sub, body) {
 
 function percent(n, of) { return of ? Math.round(n / of * 100) + "%" : ""; }
 
-/* A bar for each semester from the start, as tall as the students who have
- * had that many, in two parts: blue for those who registered, and a pale cap
- * for those who did not. The pool shrinks along the axis because fewer of
- * the group have been here that long, and the cap is the share that left,
- * so each bar is labelled with its percentage and the pool it is out of.
+/* A bar for each semester from the start, every one as tall as the group
+ * that started, so each is read as a share of it: blue for those who
+ * registered, a pale cap for those who did not, and a hatched top for those
+ * who started too recently to have had that many semesters. The hatched part
+ * is not counted as gone; it is there so a bar does not look like an exodus
+ * when it is only a group that began at different times. Each bar is
+ * labelled with the share of the start who registered.
  *
  * A click selects the ones who did not register, because those are the
- * students somebody might follow up with; where everyone did, it selects
- * them all. */
+ * students somebody might follow up with; where everyone due did, it
+ * selects them. */
+var RET_NOT_YET = "repeating-linear-gradient(135deg, #e6eaf0 0 3px, #fff 3px 6px)";
+
 function retentionChart(t) {
-  var max = 1, slot = 56, barW = 34;
-  t.steps.forEach(function (st) { max = Math.max(max, st.eligible.length); });
+  var slot = 56, barW = 34, N = t.start;
   var box = el("div", { "data-bc-chart": "retention", style: { display: "inline-block" } });
   var plot = el("div", { style: { display: "flex", alignItems: "flex-end",
     height: RET_PLOT + 34 + "px", borderBottom: "1px solid #c7d0dd" } });
   var names = el("div", { style: { display: "flex", fontSize: "11.5px", color: "#6b7280",
     lineHeight: "17px" } });
   t.steps.forEach(function (st) {
-    var n = st.eligible.length, kept = st.enrolled.length, gone = st.away.length;
+    var n = st.eligible.length, kept = st.enrolled.length, gone = st.away.length,
+      later = st.notYet.length;
     var title = "Semester " + st.step;
     var col = el("div", { "data-step": String(st.step), "data-eligible": String(n),
-      "data-enrolled": String(kept), tabindex: "0",
-      "aria-label": title + ": " + kept + " of " + n + " registered", style: {
+      "data-enrolled": String(kept), "data-start": String(N), tabindex: "0",
+      "aria-label": title + ": " + kept + " of the " + N + " who started registered" +
+        (later ? "; " + later + " not there yet" : ""), style: {
         flex: "0 0 " + slot + "px", height: "100%", display: "flex", flexDirection: "column",
         alignItems: "center", justifyContent: "flex-end" } });
-    var h = Math.max(2, Math.round(n / max * RET_PLOT));
-    var hAway = gone ? Math.max(2, Math.round(gone / n * h)) : 0;
-    col.appendChild(el("div", { text: percent(kept, n), style: { fontSize: "12px",
+    var hAway = gone ? Math.max(2, Math.round(gone / N * RET_PLOT)) : 0;
+    var hLater = later ? Math.max(2, Math.round(later / N * RET_PLOT)) : 0;
+    col.appendChild(el("div", { text: percent(kept, N), style: { fontSize: "12px",
       fontWeight: "600", color: "#16191f", lineHeight: "16px" } }));
-    col.appendChild(el("div", { text: "of " + n, style: { fontSize: "10.5px", color: "#6b7280",
+    col.appendChild(el("div", { text: kept + " of " + N, style: { fontSize: "10.5px", color: "#6b7280",
       lineHeight: "14px", marginBottom: "2px" } }));
-    var bar = el("div", { style: { width: barW + "px", height: h + "px", display: "flex",
-      flexDirection: "column", borderRadius: Math.min(4, h) + "px " + Math.min(4, h) + "px 0 0",
-      overflow: "hidden" } });
+    var bar = el("div", { style: { width: barW + "px", height: RET_PLOT + "px", display: "flex",
+      flexDirection: "column", borderRadius: "4px 4px 0 0", overflow: "hidden" } });
+    if (hLater) bar.appendChild(el("div", { "data-not-yet": String(later), style: {
+      flex: "0 0 " + hLater + "px", background: RET_NOT_YET, boxSizing: "border-box",
+      border: "1px solid #d5dbe3", borderBottom: "0", borderRadius: "4px 4px 0 0" } }));
     if (hAway) bar.appendChild(el("div", { "data-away": String(gone), style: {
       flex: "0 0 " + hAway + "px", background: "#cdd4de", boxSizing: "border-box",
-      borderBottom: hAway < h ? "1px solid #fff" : "0" } }));
-    if (kept) bar.appendChild(el("div", { style: { flex: "1 1 auto", background: CH_BLUE } }));
+      borderTop: hLater ? "2px solid #fff" : "0" } }));
+    if (kept) bar.appendChild(el("div", { style: { flex: "1 1 auto", background: CH_BLUE,
+      borderTop: hAway || hLater ? "2px solid #fff" : "0" } }));
     col.appendChild(bar);
     var pick = gone ? st.away : st.enrolled;
     chartHot(col, col, "#f1f6fd", function () {
       var out = [el("div", { text: title, style: { fontWeight: "700" } }),
-        el("div", { text: kept + " of " + plural(n, "student") + " registered (" + percent(kept, n) + ")",
-          style: { color: "#6b7280", marginBottom: "4px" } })];
+        el("div", { text: kept + " of the " + plural(N, "student") + " who started registered (" +
+          percent(kept, N) + ")", style: { color: "#6b7280" } })];
+      if (later) out.push(el("div", { text: later + " started too recently to have had a semester " + st.step +
+        "; of the " + n + " who have, " + percent(kept, n) + " registered", style: { color: "#6b7280" } }));
+      out[out.length - 1].style.marginBottom = "4px";
       if (gone) out.push(el("div", { style: { color: "#41556f" } }, [
         el("b", { text: "Not registered: " }), document.createTextNode(tipNames(st.away))]));
       out.push(el("div", { style: { color: "#41556f" } }, [
@@ -82,14 +93,25 @@ function retentionChart(t) {
   box.appendChild(names);
   box.appendChild(el("div", { text: "semester from their start, falls and springs",
     style: { fontSize: "10.5px", color: "#6b7280" } }));
+  // The three parts named, since two of them are greys.
+  var key = el("div", { style: { display: "flex", gap: "14px", fontSize: "11px", color: "#41556f",
+    marginTop: "8px" } });
+  [[CH_BLUE, "Registered"], ["#cdd4de", "Not registered"], [RET_NOT_YET, "Not there yet"]].forEach(function (k) {
+    key.appendChild(el("span", { style: { display: "inline-flex", alignItems: "center", gap: "5px" } }, [
+      el("span", { style: { width: "10px", height: "10px", borderRadius: "2px", background: k[0],
+        boxShadow: "inset 0 0 0 1px rgba(0,0,0,.08)" } }),
+      document.createTextNode(k[1])]));
+  });
+  box.appendChild(key);
   return box;
 }
 
 function retentionCard(students) {
   var t = retentionTally(students, curTerm());
   var left = t.unknown.length;
-  var sub = "Of the students shown, the share who registered in each fall and spring, " +
-    "counted from each one's first. Summers are left out. Someone who has graduated looks " +
+  var sub = "Of the students shown, the share of those who started who registered in each fall and " +
+    "spring, counted from each one's first. Summers are left out. Hatched is the part of the group " +
+    "that started too recently to have had that many. Someone who has graduated looks " +
     "the same as someone who left: both stop registering." +
     (left ? " " + left + " with no registration by " + curLabel() + " " +
       (left === 1 ? "is" : "are") + " left out." : "");

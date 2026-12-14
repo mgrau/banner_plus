@@ -151,10 +151,13 @@ Semesters columns as a chart, each year in a deeper blue. It reads the admit ter
 the registrations have loaded.
 
 Under it, charts of the students shown as a group. **Retention** is the share
-of them who registered in each fall and spring, counted from each one's first,
-so a group that started over several years compares like with like. Summers
-are left out, because most students skip them. A bar's pale cap is the
-students who did not register, and clicking it selects them. Registration
+of those who started who registered in each fall and spring, counted from each
+one's first, so a group that started over several years compares like with
+like. Every bar is the height of the group that started. Summers are left out,
+because most students skip them. A bar's pale grey part is the students who
+did not register, and clicking it selects them; its hatched top is the ones
+who started too recently to have had that many semesters, who are not counted
+as gone. Registration
 histories cannot tell a graduate from someone who left: both stop registering.
 **GPA over time** is each student's GPA so far after each of those semesters,
 a dot apiece, over a box from the lower to the upper quartile with the median
