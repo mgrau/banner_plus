@@ -224,3 +224,159 @@ function gpaCard(students) {
   var any = t.steps.some(function (st) { return st.points.length; });
   return cohortCard("GPA over time", sub, any ? gpaChart(t) : null);
 }
+
+/* ---- Majors, from first to now ---------------------------------------------
+ *
+ * The major each student started in, on the left, and their major now, on
+ * the right, with a band for every path between them as wide as the
+ * students on it. The first major is the one the student pane's major
+ * history reads (fetchMajorAt), asked once a student for the first term on
+ * their record and cached with the pane's. The majors are in one order on
+ * both sides, so a band that runs level is a student who stayed.
+ */
+var firstMajorLoading = null;
+
+function loadFirstMajors(students) {
+  var need = students.filter(function (s) {
+    return s.uin && s.history && s.firstMajor === undefined && !s.firstMajorAsked;
+  });
+  if (!need.length || firstMajorLoading) return;
+  need.forEach(function (s) { s.firstMajorAsked = true; });
+  firstMajorLoading = { d: 0, t: need.length };
+  taskBegin("Loading first majors… 0/" + need.length);
+  pool(need, 2, function (s) {
+    var code = firstTermCode(s);
+    if (!code) { s.firstMajor = null; return null; }
+    return fetchMajorAt(s.uin, code).then(function (m) { s.firstMajor = m; });
+  }, function (d, t) {
+    firstMajorLoading = { d: d, t: t };
+    prog("Loading first majors… " + d + "/" + t, d, t);
+  }).then(function () {
+    firstMajorLoading = null;
+    idle(need.length + " first major" + (need.length === 1 ? "" : "s") + " loaded");
+    var y = main.scrollTop;
+    renderMain();
+    main.scrollTop = y;
+  });
+}
+
+var SVG_NS = "http://www.w3.org/2000/svg";
+function svgNode(tag, attrs) {
+  var n = document.createElementNS(SVG_NS, tag);
+  Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+  return n;
+}
+
+var FLOW_LABEL = 170, FLOW_BAR = 12, FLOW_MID = 320, FLOW_GAP = 10, FLOW_MAXH = 300;
+
+function majorFlowChart(f) {
+  var color = {};
+  f.majors.forEach(function (m, i) {
+    color[m] = m === OTHER_MAJORS ? OTHER_COLOR : CAT[i % CAT.length];
+  });
+  var total = 0, left = {}, right = {};
+  f.links.forEach(function (l) {
+    total += l.students.length;
+    left[l.from] = (left[l.from] || 0) + l.students.length;
+    right[l.to] = (right[l.to] || 0) + l.students.length;
+  });
+  // Pixels a student: as much as fits, and no more than a comfortable band.
+  var gaps = (f.majors.length - 1) * FLOW_GAP;
+  var unit = Math.max(2, Math.min(22, (FLOW_MAXH - gaps) / total));
+  var W = FLOW_LABEL * 2 + FLOW_BAR * 2 + FLOW_MID, x0 = FLOW_LABEL, x1 = FLOW_LABEL + FLOW_BAR + FLOW_MID;
+  // Each side's nodes, top to bottom in the shared order.
+  function stack(side) {
+    var y = 0, at = {};
+    f.majors.forEach(function (m) {
+      if (!side[m]) return;
+      at[m] = { y: y, h: side[m] * unit, used: 0 };
+      y += side[m] * unit + FLOW_GAP;
+    });
+    return { at: at, h: Math.max(0, y - FLOW_GAP) };
+  }
+  var L = stack(left), R = stack(right), H = Math.max(L.h, R.h);
+  var svg = svgNode("svg", { width: W, height: H + 2, viewBox: "0 -1 " + W + " " + (H + 2),
+    "data-bc-chart": "majors", role: "img",
+    "aria-label": "Majors, from the first on record to now, for " + plural(total, "student") });
+  svg.style.display = "block";
+  svg.style.overflow = "visible";
+
+  // Bands, ordered so they cross as little as they can: within a node, by
+  // the order of the other end.
+  var order = function (m) { return f.majors.indexOf(m); };
+  var links = f.links.slice().sort(function (a, b) {
+    return order(a.from) - order(b.from) || order(a.to) - order(b.to);
+  });
+  var leftY = {}, rightY = {};
+  links.forEach(function (l) {
+    var a = L.at[l.from]; leftY[l.from + "\n" + l.to] = a.y + a.used; a.used += l.students.length * unit;
+  });
+  links.slice().sort(function (a, b) {
+    return order(a.to) - order(b.to) || order(a.from) - order(b.from);
+  }).forEach(function (l) {
+    var b = R.at[l.to]; rightY[l.from + "\n" + l.to] = b.y + b.used; b.used += l.students.length * unit;
+  });
+  links.forEach(function (l) {
+    var k = l.from + "\n" + l.to, h = l.students.length * unit;
+    var ya = leftY[k], yb = rightY[k], xa = x0 + FLOW_BAR, xb = x1, cx = (xa + xb) / 2;
+    var d = "M" + xa + "," + ya + " C" + cx + "," + ya + " " + cx + "," + yb + " " + xb + "," + yb +
+      " L" + xb + "," + (yb + h) + " C" + cx + "," + (yb + h) + " " + cx + "," + (ya + h) + " " + xa + "," + (ya + h) + " Z";
+    var stayed = l.from === l.to;
+    var what = stayed ? l.from + ", stayed" : l.from + " to " + l.to;
+    var band = svgNode("path", { d: d, fill: color[l.from], "fill-opacity": "0.38", tabindex: "0",
+      "data-from": l.from, "data-to": l.to, "data-n": String(l.students.length),
+      "aria-label": what + ": " + plural(l.students.length, "student") });
+    chartHot(band, band, null, function () {
+      return [el("div", { text: stayed ? l.from + " throughout" : l.from + " → " + l.to,
+          style: { fontWeight: "700" } }),
+        el("div", { text: plural(l.students.length, "student"), style: { color: "#6b7280", marginBottom: "4px" } }),
+        el("div", { text: tipNames(l.students), style: { color: "#41556f" } }),
+        el("div", { text: "Click to select " + (l.students.length === 1 ? "this student" : "these " + l.students.length),
+          style: { color: "#9aa1ab", fontSize: "11px", marginTop: "4px" } })];
+    }, function () { return l.students; }, what);
+    var over = band.onmouseenter, out = band.onmouseleave;
+    band.onmouseenter = function () { band.setAttribute("fill-opacity", "0.62"); over(); };
+    band.onmouseleave = function () { band.setAttribute("fill-opacity", "0.38"); out(); };
+    band.onfocus = band.onmouseenter;
+    band.onblur = band.onmouseleave;
+    svg.appendChild(band);
+  });
+
+  // The nodes, and their names: outside the bars, on the side they belong to.
+  [[L, left, x0, "end", x0 - 8], [R, right, x1, "start", x1 + FLOW_BAR + 8]].forEach(function (side) {
+    f.majors.forEach(function (m) {
+      var n = side[0].at[m];
+      if (!n) return;
+      svg.appendChild(svgNode("rect", { x: side[2], y: n.y, width: FLOW_BAR, height: Math.max(1, n.h),
+        rx: "2", fill: color[m] }));
+      var label = svgNode("text", { x: side[4], y: n.y + n.h / 2, "text-anchor": side[3],
+        "dominant-baseline": "middle", "font-size": "12", fill: "#16191f" });
+      label.textContent = m + " ";
+      var cnt = svgNode("tspan", { fill: "#6b7280" });
+      cnt.textContent = String(side[1][m]);
+      label.appendChild(cnt);
+      svg.appendChild(label);
+    });
+  });
+  var box = el("div", { style: { display: "inline-block" } });
+  var heads = el("div", { style: { display: "flex", justifyContent: "space-between", width: W + "px",
+    fontSize: "11px", fontWeight: "600", color: "#6b7280", marginBottom: "6px" } });
+  heads.appendChild(el("div", { text: "First major", style: { width: FLOW_LABEL + FLOW_BAR + "px", textAlign: "right" } }));
+  heads.appendChild(el("div", { text: "Major now", style: { width: FLOW_LABEL + FLOW_BAR + "px" } }));
+  box.appendChild(heads);
+  box.appendChild(svg);
+  return box;
+}
+
+function majorFlowCard(students) {
+  loadFirstMajors(students);
+  var sub = "The major each student had in the first term on their registration history, and " +
+    "their major now. A band that runs level is a student who stayed; its width is how many did.";
+  if (firstMajorLoading)
+    return cohortCard("Majors", sub + " Loading the first majors: " + firstMajorLoading.d + " of " +
+      firstMajorLoading.t + ".", null);
+  var f = majorFlow(students, MAX_CATEGORIES);
+  var left = f.unknown.length;
+  if (left) sub += " " + left + " whose first major Banner didn't give " + (left === 1 ? "is" : "are") + " left out.";
+  return cohortCard("Majors", sub, f.links.length ? majorFlowChart(f) : null);
+}

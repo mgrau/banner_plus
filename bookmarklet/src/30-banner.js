@@ -460,8 +460,9 @@ function fetchContactCard(s, term) {
  * is somebody else's section — the kind of request this console avoids.
  *
  * One request per term on the record, two at a time, cached per student and
- * term. Made only when a student is opened; a roster's worth would be terms
- * times students. */
+ * term. Made for every term only when a student is opened; a roster's worth
+ * would be terms times students. The Charts view's majors flow asks one term
+ * a student, the first on their record (loadFirstMajors). */
 var majorCache = {};
 
 function fetchMajorAt(uin, termCode) {

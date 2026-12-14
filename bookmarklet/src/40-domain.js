@@ -546,6 +546,51 @@ function quantile(sorted, q) {
   return lo + 1 < sorted.length ? sorted[lo] + (sorted[lo + 1] - sorted[lo]) * (at - lo) : sorted[lo];
 }
 
+/* The earliest term on a student's registration history, as a code, or
+ * null: where "the major they started in" is asked about. Any term counts,
+ * a summer or one later withdrawn from, since it is the major then that is
+ * wanted, not whether they stayed. */
+function firstTermCode(s) {
+  var best = null, at = null;
+  (s.history || []).forEach(function (c) {
+    var t = termOfCode(c.termCode);
+    if (t && (at === null || termNumber(t) < at)) { at = termNumber(t); best = String(c.termCode).slice(0, 5) + "0"; }
+  });
+  return best;
+}
+
+/* Where the students shown started and where they are now, by major: the
+ * first major (s.firstMajor, asked of Banner for firstTermCode) and the
+ * primary major now (s.majors[0]). The `limit` majors with the most students,
+ * on either side, keep their names; the rest are one OTHER_MAJORS.
+ *
+ * {majors: [names, most students first], links: [{from, to, students}],
+ *  unknown: [students with either end unknown]}. */
+var OTHER_MAJORS = "Other majors";
+function majorFlow(students, limit) {
+  var known = [], unknown = [], count = {};
+  students.forEach(function (s) {
+    var a = s.firstMajor, b = (s.majors || [])[0];
+    if (!a || !b || b === "—") { unknown.push(s); return; }
+    known.push({ s: s, from: a, to: b });
+    count[a] = (count[a] || 0) + 1;
+    count[b] = (count[b] || 0) + 1;
+  });
+  var ranked = Object.keys(count).sort(function (x, y) { return count[y] - count[x] || x.localeCompare(y); });
+  var named = {};
+  ranked.slice(0, ranked.length > limit ? limit - 1 : limit).forEach(function (m) { named[m] = true; });
+  function name(m) { return named[m] ? m : OTHER_MAJORS; }
+  var links = {}, majors = [];
+  known.forEach(function (k) {
+    var key = name(k.from) + "\n" + name(k.to);
+    (links[key] = links[key] || { from: name(k.from), to: name(k.to), students: [] }).students.push(k.s);
+  });
+  ranked.forEach(function (m) { if (majors.indexOf(name(m)) < 0 && named[m]) majors.push(m); });
+  if (ranked.some(function (m) { return !named[m]; })) majors.push(OTHER_MAJORS);
+  return { majors: majors, unknown: unknown,
+    links: Object.keys(links).map(function (k) { return links[k]; }) };
+}
+
 // An axis top for a count: the count itself while small, then a round number.
 function niceMax(n) {
   if (n <= 10) return Math.max(1, n);

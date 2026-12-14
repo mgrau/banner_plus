@@ -664,6 +664,7 @@ function chartsView() {
   // The group as a whole first (96-cohort), then course by course.
   wrap.appendChild(retentionCard(counted));
   wrap.appendChild(gpaCard(counted));
+  wrap.appendChild(majorFlowCard(counted));
   var taken = coursesTaken(counted);
   var picks = chartCourses(taken);
   var tally = courseTally(counted, picks);

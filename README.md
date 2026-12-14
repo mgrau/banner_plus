@@ -157,6 +157,11 @@ a dot apiece, over a box from the lower to the upper quartile with the median
 across it. Dots under 2.0 are red, and clicking a semester selects those
 students. Like the student pane's GPA, it is worked out from the letter grades,
 so it misses repeats and transfer credit.
+**Majors** runs from the major each student had in the first term on their
+record to their major now, with a band for each path as wide as the students
+on it. A band that runs level is a student who stayed. It asks Banner once per
+student for that first term's major, which the student pane's major history
+also uses and shares.
 
 Point at a cell for the names behind it. Click a cell, or one bar of a
 histogram, to select those students: the count above the roster follows, and
@@ -285,7 +290,7 @@ function — so an editor can parse one without the rest, but only the bundle ru
 | `80-sidebar` | sections and groups, and the group editor |
 | `90-roster` | the middle pane, as photos or as a table |
 | `95-charts` | the middle pane as charts: enrolment and grades by course and semester |
-| `96-cohort` | charts of the students shown as a group: retention, GPA over time |
+| `96-cohort` | charts of the students shown as a group: retention, GPA over time, majors |
 | `100-student` | the student pane and the transcript grid |
 | `105-course` | the floating course pane — switched off; the file says why |
 | `110-scheduling` | shared free time |
