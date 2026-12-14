@@ -1130,6 +1130,18 @@ CHECKS = [
       if (rows !== "CHEM 121|MATH 211|MATH 212|PHYS 101|PHYS 226|PHYS 232") return "courses: " + rows;
       if (!containing("button", "Courses: the 6 most taken", main()).length) return "the Courses button: " + text(main()).slice(0, 200);
 
+      // Retention: all three registered in their first fall or spring, and
+      // Jane and John, who started in Spring 2026, again in Fall 2026.
+      const ret = main().querySelector('[data-bc-chart="retention"]');
+      if (!ret) return "no retention chart";
+      const steps = $$("[data-step]", ret).map((c) => c.getAttribute("data-step") + ":" +
+        c.getAttribute("data-enrolled") + "/" + c.getAttribute("data-eligible")).join(" ");
+      if (steps !== "1:3/3 2:2/2") return "retention: " + steps;
+      if (!/100%of 3/.test(text(ret.querySelector('[data-step="1"]')))) return "semester 1's label: " + text(ret.querySelector('[data-step="1"]'));
+      // Nobody missed semester 2, so a click selects the two who registered.
+      click(ret.querySelector('[data-step="2"]'));
+      await waitFor("two selected", () => /Selected 2 students: Semester 2, registered$/.test(status()));
+
       // Enrolment counts these three students, withdrawals included.
       if (n("enrolment", "PHYS 232", "Spring 2026") !== 2) return "PHYS 232 in Spring 2026: " + n("enrolment", "PHYS 232", "Spring 2026");
       if (n("enrolment", "PHYS 101", "Fall 2026") !== 2) return "PHYS 101 in Fall 2026: " + n("enrolment", "PHYS 101", "Fall 2026");
@@ -1365,6 +1377,27 @@ CHECKS = [
       const rows = Array.from(main().querySelector('[data-bc-chart="enrolment"]').rows).slice(1)
         .map((r) => r.getAttribute("data-course") + " " + r.lastChild.getAttribute("data-n")).join("|");
       if (rows !== "PHYS 226 2|PHYS 232 1|PHYS 420 2") return "PHYS 226's enrolment: " + rows;
+      return true;
+    """),
+
+    ("retention counts falls and springs from each student's first, and a gap is one semester away", r"""
+      await booted();
+      const row = (termCode, final, status) => ({ termCode, course: "X " + termCode, final: final || "", status });
+      // A starts in Fall 2024, misses Spring 2025, takes a summer course, is
+      // back for Fall 2025 and Spring 2026, and is not registered in Fall 2026.
+      const A = { key: "a", name: "A", history: [row("202410", "B"), row("202430", "A"), row("202510", "A"), row("202520", "C")] };
+      // B withdrew from all of Spring 2025, so starts in Fall 2025; misses Spring 2026.
+      const B = { key: "b", name: "B", history: [row("202420", "W"), row("202420", "", "Withdrawn"), row("202510", "B"), row("202610", "")] };
+      const C = { key: "c", name: "C", history: null };                   // couldn't load
+      const D = { key: "d", name: "D", history: [row("202620", "")] };     // starts next spring
+      const shape = (t) => t.steps.map((st) => st.step + ":" + st.enrolled.length + "/" + st.eligible.length).join(" ");
+      const fall = retentionTally([A, B, C, D], "202610");
+      if (shape(fall) !== "1:2/2 2:0/2 3:2/2 4:1/1 5:0/1") return "Fall 2026: " + shape(fall);
+      if (fall.steps[1].away.map((s) => s.name).join() !== "A,B") return "away in semester 2: " + fall.steps[1].away.map((s) => s.name).join();
+      if (fall.unknown.map((s) => s.name).join() !== "C,D") return "unknown: " + fall.unknown.map((s) => s.name).join();
+      // A summer shown counts up to the spring before it.
+      const summer = retentionTally([A, B], "202530");
+      if (shape(summer) !== "1:2/2 2:0/2 3:1/1 4:1/1") return "Summer 2026: " + shape(summer);
       return true;
     """),
 
@@ -2631,7 +2664,8 @@ INTERNAL = {"a term is current until a few days after its exams",
             "a name that a spreadsheet would run as a formula is exported as text",
             "a class list is read whatever its headings, order and separator",
             "semesters here count three to a year from the admit term, summers included",
-            "a tally counts a student once a course and semester, and folds a session into its semester"}
+            "a tally counts a student once a course and semester, and folds a session into its semester",
+            "retention counts falls and springs from each student's first, and a gap is one semester away"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -2687,7 +2721,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -2788,7 +2822,7 @@ def main() -> int:
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
                           "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
                           "semestersHere, yearHere, "
-                          "courseTally, niceMax} = window.__bp;\n") + script
+                          "courseTally, niceMax, retentionTally} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

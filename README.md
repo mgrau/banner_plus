@@ -146,6 +146,13 @@ here, or by the semesters they have behind them: the table's Year and
 Semesters columns as a chart, each year in a deeper blue. It reads the admit term, so it is there before
 the registrations have loaded.
 
+Under it, charts of the students shown as a group. **Retention** is the share
+of them who registered in each fall and spring, counted from each one's first,
+so a group that started over several years compares like with like. Summers
+are left out, because most students skip them. A bar's pale cap is the
+students who did not register, and clicking it selects them. Registration
+histories cannot tell a graduate from someone who left: both stop registering.
+
 Point at a cell for the names behind it. Click a cell, or one bar of a
 histogram, to select those students: the count above the roster follows, and
 New group, Export, Scheduling and the printouts then act on them. Filters
@@ -273,6 +280,7 @@ function — so an editor can parse one without the rest, but only the bundle ru
 | `80-sidebar` | sections and groups, and the group editor |
 | `90-roster` | the middle pane, as photos or as a table |
 | `95-charts` | the middle pane as charts: enrolment and grades by course and semester |
+| `96-cohort` | charts of the students shown as a group: retention |
 | `100-student` | the student pane and the transcript grid |
 | `105-course` | the floating course pane — switched off; the file says why |
 | `110-scheduling` | shared free time |

@@ -661,6 +661,8 @@ function chartsView() {
     return wrap;
   }
   var counted = S.students.filter(function (s) { return s.history; });
+  // The group as a whole first (96-cohort), then course by course.
+  wrap.appendChild(retentionCard(counted));
   var taken = coursesTaken(counted);
   var picks = chartCourses(taken);
   var tally = courseTally(counted, picks);

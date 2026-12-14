@@ -439,6 +439,71 @@ function hereTally(students, termCode, byYear) {
   return { bars: bars, unknown: unknown };
 }
 
+/* ---- how a group carries on ------------------------------------------------
+ *
+ * Counted from each student's own start, so a group that began over several
+ * years compares like with like: semester 3 is each one's third, whenever it
+ * fell.
+ *
+ * Only fall and spring are steps. Most students skip the summer, and a
+ * summer step would read as half the group leaving every year.
+ *
+ * The start is the first fall or spring a student registered in and did not
+ * withdraw from, read off the registration history. Not the admit term: that
+ * is the admit term of the curriculum Banner reports now (see semestersHere),
+ * which a change of major can move, and retention is about registering.
+ */
+function regularIndex(t) {
+  return !t || t.season === "Summer" ? null : t.year * 2 + (t.season === "Fall" ? 1 : 0);
+}
+
+/* The last fall or spring there is to count by the term shown: itself, or
+ * for a summer the spring before it. */
+function lastRegular(termCode) {
+  var t = termOfCode(termCode);
+  return !t ? null : t.season === "Summer" ? t.year * 2 : regularIndex(t);
+}
+
+// The falls and springs a student registered in and stayed, as a set.
+function regularTermsOf(s) {
+  var on = {};
+  (s.history || []).forEach(function (c) {
+    if (isWithdrawn(c)) return;
+    var i = regularIndex(termOfCode(c.termCode));
+    if (i != null) on[i] = true;
+  });
+  return on;
+}
+
+function firstOf(set) {
+  var lo = null;
+  Object.keys(set).forEach(function (k) { if (lo === null || +k < lo) lo = +k; });
+  return lo;
+}
+
+/* Retention: for each semester from the start, the students who have had
+ * that many (eligible), and which of them registered in it (enrolled) or did
+ * not (away). Semester 1 is everyone, by definition. A student who misses
+ * one and comes back is away for that one only. unknown is whoever has no
+ * registration to start from by the term shown: no history, or none yet.
+ *
+ * The history cannot tell a graduate from someone who left: both stop
+ * registering. */
+function retentionTally(students, termCode) {
+  var last = lastRegular(termCode), steps = [], unknown = [];
+  students.forEach(function (s) {
+    var on = s.history ? regularTermsOf(s) : {}, start = firstOf(on);
+    if (start === null || last === null || start > last) { unknown.push(s); return; }
+    for (var i = start; i <= last; i++) {
+      var st = steps[i - start] || (steps[i - start] =
+        { step: i - start + 1, eligible: [], enrolled: [], away: [] });
+      st.eligible.push(s);
+      (on[i] ? st.enrolled : st.away).push(s);
+    }
+  });
+  return { steps: steps, unknown: unknown };
+}
+
 // An axis top for a count: the count itself while small, then a round number.
 function niceMax(n) {
   if (n <= 10) return Math.max(1, n);
