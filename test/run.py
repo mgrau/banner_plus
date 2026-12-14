@@ -1138,6 +1138,19 @@ CHECKS = [
         c.getAttribute("data-enrolled") + "/" + c.getAttribute("data-eligible")).join(" ");
       if (steps !== "1:3/3 2:2/2") return "retention: " + steps;
       if (!/100%of 3/.test(text(ret.querySelector('[data-step="1"]')))) return "semester 1's label: " + text(ret.querySelector('[data-step="1"]'));
+      // GPA: Jane's and John's after their first semester, Spring 2026. Jane's
+      // summer B+ before it counts; Mary-Jo has no grade yet, and Fall 2026 has none.
+      const gpa = main().querySelector('[data-bc-chart="gpa"]');
+      if (!gpa) return "no GPA chart";
+      const gsteps = $$("[data-step]", gpa).map((c) => c.getAttribute("data-step") + ":" + c.getAttribute("data-n") +
+        "@" + c.getAttribute("data-median")).join(" ");
+      if (gsteps !== "1:2@3.30") return "GPA steps: " + gsteps;
+      const dots = $$("[data-gpa]", gpa).map((d) => d.getAttribute("data-gpa")).join(",");
+      if (dots !== "3.00,3.60") return "GPA dots: " + dots;
+      // A dot is a student: a click selects just them.
+      click(gpa.querySelector('[data-gpa="3.60"]'));
+      await waitFor("Jane selected", () => /Selected 1 student: Jane A Doe, Semester 1$/.test(status()));
+
       // Nobody missed semester 2, so a click selects the two who registered.
       click(ret.querySelector('[data-step="2"]'));
       await waitFor("two selected", () => /Selected 2 students: Semester 2, registered$/.test(status()));
@@ -1398,6 +1411,23 @@ CHECKS = [
       // A summer shown counts up to the spring before it.
       const summer = retentionTally([A, B], "202530");
       if (shape(summer) !== "1:2/2 2:0/2 3:1/1 4:1/1") return "Summer 2026: " + shape(summer);
+      return true;
+    """),
+
+    ("GPA over time is cumulative from each student's start, and a semester without grades is skipped", r"""
+      await booted();
+      const row = (termCode, final) => ({ termCode, course: "X " + termCode, credits: "3", final: final || "" });
+      // A: B in Fall 2024, away in Spring 2025, an A that summer, then A and C.
+      const A = { key: "a", name: "A", history: [row("202410", "B"), row("202430", "A"), row("202510", "A"), row("202520", "C")] };
+      // B: withdrew in Spring 2025, so starts in Fall 2025; Fall 2026 has no grade yet.
+      const B = { key: "b", name: "B", history: [row("202420", "W"), row("202510", "F"), row("202520", "D"), row("202610", "")] };
+      const t = gpaTrend([A, B, { key: "c", name: "C", history: null }], "202610");
+      const shape = t.steps.map((st) => st.step + ":" + st.points.map((p) => p.s.name + p.gpa.toFixed(2)).join(",")).join(" ");
+      // Semester 3 for A is Fall 2025, with the summer's A counted in it.
+      if (shape !== "1:B0.00,A3.00 2:B0.50 3:A3.67 4:A3.25") return "steps: " + shape;
+      if (t.unknown.map((s) => s.name).join() !== "C") return "unknown: " + t.unknown.map((s) => s.name).join();
+      if (quantile([1, 2, 3, 4], 0.5) !== 2.5 || quantile([1, 2, 3, 4], 0.25) !== 1.75 || quantile([7], 0.75) !== 7 ||
+          quantile([], 0.5) !== null) return "quantiles";
       return true;
     """),
 
@@ -2665,7 +2695,8 @@ INTERNAL = {"a term is current until a few days after its exams",
             "a class list is read whatever its headings, order and separator",
             "semesters here count three to a year from the admit term, summers included",
             "a tally counts a student once a course and semester, and folds a session into its semester",
-            "retention counts falls and springs from each student's first, and a gap is one semester away"}
+            "retention counts falls and springs from each student's first, and a gap is one semester away",
+            "GPA over time is cumulative from each student's start, and a semester without grades is skipped"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -2721,7 +2752,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -2822,7 +2853,7 @@ def main() -> int:
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
                           "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
                           "semestersHere, yearHere, "
-                          "courseTally, niceMax, retentionTally} = window.__bp;\n") + script
+                          "courseTally, niceMax, retentionTally, gpaTrend, quantile} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

@@ -504,6 +504,48 @@ function retentionTally(students, termCode) {
   return { steps: steps, unknown: unknown };
 }
 
+/* Cumulative GPA, semester by semester from each student's start, as
+ * retentionTally counts them: [{step, points: [{s, gpa, hours}]}], lowest
+ * GPA first. The GPA after a semester is gpaOf every grade up to its end, a
+ * summer's included, so it carries gpaOf's blind spots (repeats, transfer
+ * credit). A student counts in a step only if they have a grade in that
+ * semester: one away, or with grades not yet in, would only repeat the
+ * last figure. */
+function gpaTrend(students, termCode) {
+  var last = lastRegular(termCode), steps = [], unknown = [];
+  students.forEach(function (s) {
+    var on = s.history ? regularTermsOf(s) : {}, start = firstOf(on);
+    if (start === null || last === null || start > last) { unknown.push(s); return; }
+    var rows = (s.history || []).map(function (c) {
+      var t = termOfCode(c.termCode);
+      return { c: c, n: t ? termNumber(t) : null, i: regularIndex(t) };
+    });
+    for (var i = start; i <= last; i++) {
+      var end = termNumber({ year: Math.floor(i / 2), season: i % 2 ? "Fall" : "Spring" });
+      var graded = rows.some(function (r) {
+        return r.i === i && gradeText(r.c.final) in POINTS;
+      });
+      if (!graded) continue;
+      var g = gpaOf(rows.filter(function (r) { return r.n !== null && r.n <= end; })
+        .map(function (r) { return r.c; }));
+      if (!g) continue;
+      var st = steps[i - start] || (steps[i - start] = { step: i - start + 1, points: [] });
+      st.points.push({ s: s, gpa: g.gpa, hours: g.hours });
+    }
+  });
+  // A step nobody has a grade in yet is still a step on the axis.
+  for (var k = 0; k < steps.length; k++) if (!steps[k]) steps[k] = { step: k + 1, points: [] };
+  steps.forEach(function (st) { st.points.sort(function (a, b) { return a.gpa - b.gpa; }); });
+  return { steps: steps, unknown: unknown };
+}
+
+// The q quantile of sorted numbers, between neighbours where it falls between.
+function quantile(sorted, q) {
+  if (!sorted.length) return null;
+  var at = (sorted.length - 1) * q, lo = Math.floor(at);
+  return lo + 1 < sorted.length ? sorted[lo] + (sorted[lo + 1] - sorted[lo]) * (at - lo) : sorted[lo];
+}
+
 // An axis top for a count: the count itself while small, then a round number.
 function niceMax(n) {
   if (n <= 10) return Math.max(1, n);

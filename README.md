@@ -152,6 +152,11 @@ so a group that started over several years compares like with like. Summers
 are left out, because most students skip them. A bar's pale cap is the
 students who did not register, and clicking it selects them. Registration
 histories cannot tell a graduate from someone who left: both stop registering.
+**GPA over time** is each student's GPA so far after each of those semesters,
+a dot apiece, over a box from the lower to the upper quartile with the median
+across it. Dots under 2.0 are red, and clicking a semester selects those
+students. Like the student pane's GPA, it is worked out from the letter grades,
+so it misses repeats and transfer credit.
 
 Point at a cell for the names behind it. Click a cell, or one bar of a
 histogram, to select those students: the count above the roster follows, and
@@ -280,7 +285,7 @@ function — so an editor can parse one without the rest, but only the bundle ru
 | `80-sidebar` | sections and groups, and the group editor |
 | `90-roster` | the middle pane, as photos or as a table |
 | `95-charts` | the middle pane as charts: enrolment and grades by course and semester |
-| `96-cohort` | charts of the students shown as a group: retention |
+| `96-cohort` | charts of the students shown as a group: retention, GPA over time |
 | `100-student` | the student pane and the transcript grid |
 | `105-course` | the floating course pane — switched off; the file says why |
 | `110-scheduling` | shared free time |
