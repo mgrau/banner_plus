@@ -38,6 +38,10 @@ credits, which transfer credit moves; these two are the calendar's.
 A class's table also has **Grade**: each student's grade in that class, with a
 chip in the charts' colours. It is the final grade once there is one, and the
 midterm grade, marked as such, until then. Both come from Banner's class list.
+Sorted, it runs A+ down to F, then WF, then W. A group named after a class
+("PHYS 231 lab crew") gets the column too, read off each student's
+registration history: the latest time they took it, with the term beside the
+grade when it isn't this one, or the term in the group's name if it has one.
 Shift-click more classes or groups in the sidebar to see them as one roster,
 each student once, with the table saying which of them each came from.
 Under **Filter**, narrow any of these by major (a double major counts under

@@ -810,7 +810,7 @@ function saveColW() {
   try { localStorage.setItem(COLW_KEY, JSON.stringify(colW)); } catch (e) {}
 }
 
-var COLW_DEFAULT = { name: 190, uin: 92, grade: 104, majors: 210, standing: 95, admit: 100,
+var COLW_DEFAULT = { name: 190, uin: 92, grade: 150, majors: 210, standing: 95, admit: 100,
                      semesters: 92, year: 62, email: 190, from: 200 };
 var SEL_W = 30, PIC_W = 38;        // the two fixed leading columns
 
@@ -913,17 +913,33 @@ function tableColumns() {
   ];
   /* A class's own roster: each student's grade in it, beside the UIN. Only
    * for one class, because a student in two of a view of several has two
-   * grades and a column has room for one. */
-  if (S.source.kind === "section")
-    COLS.splice(2, 0, { key: "grade", label: "Grade",
-      hint: "Grade in " + S.source.label + ": the final grade, or the midterm grade until there is one",
+   * grades and a column has room for one. A group named after a class
+   * ("PHYS 231", "PHYS 231 Fall 2025") gets the same column, read off each
+   * student's registration history: a group is often a class's students
+   * gathered by hand, from before the term shown or across its sections. */
+  var gradeOf = null, gradeIn = null, inTerm = null;
+  if (S.source.kind === "section") {
+    gradeOf = classGrade;
+    gradeIn = S.source.label;
+  } else if (S.source.kind === "group" && courseInName(S.source.name)) {
+    gradeIn = courseInName(S.source.name);
+    inTerm = parseTerm(S.source.name);
+    gradeOf = function (s) { return courseGrade(s, gradeIn, term, inTerm); };
+  }
+  if (gradeOf)
+    COLS.splice(2, 0, { key: "grade", label: "Grade", history: S.source.kind === "group",
+      hint: "Grade in " + gradeIn + (inTerm ? " in " + inTerm.season + " " + inTerm.year : "") +
+        ": the final grade, or the midterm grade until there is one" +
+        (S.source.kind === "group" && !inTerm ? ". From the latest time each student took it" : ""),
       get: function (s) {
-        var g = classGrade(s);
-        return g ? g.grade + (g.final ? "" : " midterm") : "";
+        var g = gradeOf(s);
+        if (!g) return S.source.kind === "group" && !s.history ?
+          (s.historyError ? NO_RECORD : filterLoading ? "…" : "") : "";
+        return g.grade + (g.final ? "" : " midterm") + (g.termCode && g.termCode !== term ? " " + g.term : "");
       },
       // A chip in the charts' colour for the grade, so a class reads at a glance.
       paint: function (s, td) {
-        var g = classGrade(s);
+        var g = gradeOf(s);
         if (!g) return;
         td.textContent = "";
         td.setAttribute("data-bc-grade", g.grade + (g.final ? "" : " midterm"));
@@ -933,9 +949,12 @@ function tableColumns() {
         td.appendChild(chip);
         td.appendChild(el("span", { text: g.grade, style: { fontWeight: "600" } }));
         if (!g.final) td.appendChild(el("span", { text: " midterm", style: { color: "#6b7280" } }));
+        // An earlier term's grade says which term, so it isn't read as this one's.
+        if (g.termCode && g.termCode !== term)
+          td.appendChild(el("span", { text: " " + g.term, style: { color: "#6b7280" } }));
       },
       cmp: function (a, b) {
-        var x = gradeRank(classGrade(a)), y = gradeRank(classGrade(b));
+        var x = gradeRank(gradeOf(a)), y = gradeRank(gradeOf(b));
         return x === y ? byName(a, b) : x > y ? -1 : 1;
       } });
   // In a view of several, which of them each student came from. The overlap
@@ -983,7 +1002,7 @@ function studentTable() {
   var COLS = tableColumns().filter(function (c) {
     return c.key === "name" || !colIsHidden(c.key);
   });
-  if (COLS.some(function (c) { return /^pw:/.test(c.key); })) loadFilterHistories();
+  if (COLS.some(function (c) { return /^pw:/.test(c.key) || c.history; })) loadFilterHistories();
   var col = COLS.filter(function (c) { return c.key === tableSort.col; })[0] || COLS[0];
   // Every column is text. numeric:true keeps UINs and "2Y"-style values in
   // human order rather than lexical. Name brings its own comparison, because
