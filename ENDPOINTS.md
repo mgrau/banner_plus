@@ -174,7 +174,8 @@ because they are wanted.
 
 **Per term.** The student pane asks this once for every term on a student's
 registration history, and reads `primaryMajor` from each, to show a change of
-major. That relies on `termCode` selecting the curriculum effective in that
+major. The Charts view's majors flow asks it once a student, for the first
+term on their history, to compare with the major now. That relies on `termCode` selecting the curriculum effective in that
 term, as Banner's effective-dated curriculum suggests it should. **Not yet
 confirmed against ODU.** If `termCode` turns out to be ignored, every term
 answers with today's major, and the pane will say a student never changed
