@@ -473,6 +473,53 @@ CHECKS = [
       return true;
     """),
 
+    ("a group named after a class shows each student's grade in it, from their record", r"""
+      await openFall101();
+      // Jane took PHYS 232 last spring; Mary-Jo never has.
+      const cards = $$("img", main()).map((i) => i.parentNode);
+      const tickOf = (c) => Array.from(c.children).filter((n) => n.title === "Select")[0];
+      cards.filter((c) => /Jane A Doe|Mary-Jo/.test(text(c))).forEach((c) => click(tickOf(c)));
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 2 students"))).parentNode;
+      $$("input", card)[0].value = "phys232 lab crew";
+      click(byText("button", "Create group", card));
+      click(await waitFor("the group", () => groupRows()[0]));
+      await waitFor("its roster", () => $$("img", main()).length === 2, 9000);
+      click(byText("button", "Table", main()));
+      const heads = () => $$("th", main()).map((t) => text(t).replace(/ [▲▼]$/, "")).filter(Boolean);
+      await waitFor("a Grade column", () => heads().indexOf("Grade") === 2);
+      const th = $$("th", main()).filter((t) => /^Grade/.test(text(t)))[0];
+      if (!/PHYS 232/.test(th.title)) return "the heading's hint: " + th.title;
+      // An earlier term's grade says which term it is.
+      const cell = () => $$("tr", main()).slice(1).map((r) => text(r.children[2]) + ":" +
+        text(r.children[heads().indexOf("Grade") + 2])).join("|");
+      await waitFor("Jane's PHYS 232 grade", () => cell() === "Jane A Doe:A Spring 2026|Mary-Jo O'Brien:", 9000);
+      const jane = $$("tr", main())[1].querySelector("[data-bc-grade]");
+      if (!jane || jane.getAttribute("data-bc-grade") !== "A") return "Jane's grade cell";
+      return true;
+    """),
+
+    ("a grade sort puts WF between F and W, and a group's class is read off its name", r"""
+      await booted();
+      const order = ["W", "A", "F", "Pass", "WF", "B+"].map((g) => ({ grade: g }))
+        .sort((a, b) => gradeRank(b) - gradeRank(a)).map((g) => g.grade).join(",");
+      if (order !== "A,B+,F,WF,W,Pass") return "order: " + order;
+      if (courseInName("PHYS 231") !== "PHYS 231" || courseInName("phys231 lab crew") !== "PHYS 231" ||
+          courseInName("MATH 162M Fall 2025") !== "MATH 162M") return "course in name";
+      if (courseInName("Fall 2025 advisees") !== null || courseInName("Lab crew") !== null) return "no course in name";
+      const row = (termCode, course, final, status) => ({ termCode, course, final, status });
+      const s = { history: [row("202410", "PHYS 231", "F"), row("202510", "PHYS 231", "W", "Withdrawn"),
+        row("202510", "PHYS 231", "B"), row("202520", "PHYS 232", "A"), row("202620", "PHYS 231", "")] };
+      // The latest attempt by the term shown, a graded row over a withdrawn one.
+      const g = courseGrade(s, "PHYS 231", "202610");
+      if (!g || g.grade !== "B" || g.term !== "Fall 2025") return "latest: " + JSON.stringify(g);
+      // A term in the name picks that attempt.
+      const f = courseGrade(s, "phys 231", "202610", { season: "Fall", year: 2024 });
+      if (!f || f.grade !== "F") return "named term: " + JSON.stringify(f);
+      if (courseGrade(s, "PHYS 101", "202610") !== null) return "a course never taken has a grade";
+      return true;
+    """),
+
     ("up and down step through student records in the order shown", r"""
       await openFall101();
       const key = (k, extra) => document.body.dispatchEvent(new KeyboardEvent("keydown",
@@ -2728,7 +2775,8 @@ INTERNAL = {"a term is current until a few days after its exams",
             "a tally counts a student once a course and semester, and folds a session into its semester",
             "retention counts falls and springs from each student's first, and a gap is one semester away",
             "GPA over time is cumulative from each student's start, and a semester without grades is skipped",
-            "the majors flow runs from the first term's major to today's, and folds the smallest into Other"}
+            "the majors flow runs from the first term's major to today's, and folds the smallest into Other",
+            "a grade sort puts WF between F and W, and a group's class is read off its name"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -2784,7 +2832,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorFlow, firstTermCode };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorFlow, firstTermCode, gradeRank, courseInName, courseGrade };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -2885,7 +2933,7 @@ def main() -> int:
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
                           "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
                           "semestersHere, yearHere, "
-                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorFlow, firstTermCode} = window.__bp;\n") + script
+                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorFlow, firstTermCode, gradeRank, courseInName, courseGrade} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

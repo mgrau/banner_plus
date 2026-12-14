@@ -60,12 +60,50 @@ function classGrade(s) {
   return fin ? { grade: fin, final: true } : mid ? { grade: mid, final: false } : null;
 }
 
-/* For sorting by grade: A+ first, down to F, then withdrawals, then
- * anything off the scale (a pass, an incomplete); no grade is -Infinity. */
+/* For sorting by grade: A+ first, down to F, then WF, then the other
+ * withdrawals, then anything off the scale (a pass, an incomplete); no grade
+ * is -Infinity. A WF is a withdrawal while failing, so it sits between the
+ * F it nearly was and a plain W. */
 function gradeRank(g) {
   if (!g) return -Infinity;
   if (g.grade in POINTS) return POINTS[g.grade] + (g.grade === "A+" ? 0.1 : 0);
+  if (g.grade === "WF") return -0.5;
   return /^W/.test(g.grade) ? -1 : -2;
+}
+
+/* The course a group is named after, as "PHYS 231", or null: a group called
+ * "PHYS 231" or "phys231 lab crew" is about that class. */
+function courseInName(name) {
+  var m = /\b([A-Za-z]{2,4})\s*-?\s*(\d{3}[A-Za-z]?)\b/.exec(String(name || ""));
+  return m ? m[1].toUpperCase() + " " + m[2].toUpperCase() : null;
+}
+
+function courseKey(c) { return String(c || "").replace(/\s+/g, "").toUpperCase(); }
+
+/* A student's grade in a course, from their registration history, as
+ * classGrade gives it with the term it was earned in: {grade, final, term,
+ * termCode}, or null. The attempt in `inTerm` if one is named (a group called
+ * "PHYS 231 Fall 2025"), otherwise the latest by the term shown, so a repeat
+ * shows the grade that stands. Within a term a graded row beats a withdrawn
+ * one: a student who changed sections has both. */
+function courseGrade(s, course, termCode, inTerm) {
+  var want = courseKey(course), shown = termOfCode(termCode), best = null;
+  var limit = shown ? termNumber(shown) : Infinity;
+  (s.history || []).forEach(function (c) {
+    var t = termOfCode(c.termCode);
+    if (!t || courseKey(c.course) !== want) return;
+    var n = termNumber(t);
+    if (inTerm ? t.season !== inTerm.season || t.year !== inTerm.year : n > limit) return;
+    var fin = gradeText(c.final), mid = gradeText(c.midterm);
+    var g = fin ? { grade: fin, final: true } : mid ? { grade: mid, final: false } : null;
+    var rank = n * 10 + (g ? (isWithdrawn(c) ? 1 : 2) : 0);
+    if (best && best.rank >= rank) return;
+    best = { rank: rank, g: g, term: t.season + " " + t.year, termCode: String(c.termCode) };
+  });
+  if (!best || !best.g) return null;
+  best.g.term = best.term;
+  best.g.termCode = best.termCode;
+  return best.g;
 }
 
 function gpaOf(courses) {
