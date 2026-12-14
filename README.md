@@ -150,16 +150,20 @@ here, or by the semesters they have behind them: the table's Year and
 Semesters columns as a chart, each year in a deeper blue. It reads the admit term, so it is there before
 the registrations have loaded.
 
-Under it, charts of the students shown as a group. **Retention** is the share
-of those who started who registered in each fall and spring, counted from each
-one's first, so a group that started over several years compares like with
-like. Every bar is the height of the group that started. Summers are left out,
-because most students skip them. A bar's pale grey part is the students who
-did not register, and clicking it selects them; its hatched top is the ones
-who started too recently to have had that many semesters, who are not counted
-as gone. Registration
-histories cannot tell a graduate from someone who left: both stop registering.
-**GPA over time** is each student's GPA so far after each of those semesters,
+Under it, charts of the students shown as a group. **Retention** is about
+the course: for a class, or several shown together, it is the share of the
+class who registered in each fall and spring after it, up to the term under
+way, so last year's class can be opened in its own term to see who came back.
+A group named after a course counts from the term each student took it, or
+from the term in its name; anyone in it who hasn't taken it is left out. Any
+other group has no course to count from, so each student counts from their
+own first fall or spring. Summers are left out, because most students skip
+them. Every bar is the height of the whole class or group. A bar's grey part
+is the students who did not register, and clicking it selects them; a hatched
+top is the ones who haven't had that many semesters yet, who are not counted
+as gone. Registration histories cannot tell a graduate from someone who left:
+both stop registering.
+**GPA over time** is each student's GPA so far after each fall and spring from their own start,
 a dot apiece, over a box from the lower to the upper quartile with the median
 across it. Dots under 2.0 are red, and clicking a semester selects those
 students. Like the student pane's GPA, it is worked out from the letter grades,
