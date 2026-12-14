@@ -496,6 +496,17 @@ CHECKS = [
       await waitFor("Jane's PHYS 232 grade", () => cell() === "Jane A Doe:A Spring 2026|Mary-Jo O'Brien:", 9000);
       const jane = $$("tr", main())[1].querySelector("[data-bc-grade]");
       if (!jane || jane.getAttribute("data-bc-grade") !== "A") return "Jane's grade cell";
+
+      // Its retention counts from the course too: Jane took it last spring
+      // and came back this fall; Mary-Jo never took it, so is left out.
+      click(byText("button", "Charts", main()));
+      const ret = await waitFor("the retention chart", () => main().querySelector('[data-bc-chart="retention"]'), 15000);
+      const steps = $$("[data-step]", ret).map((c) => c.getAttribute("data-step") + ":" +
+        c.getAttribute("data-enrolled") + "/" + c.getAttribute("data-start")).join(" ");
+      if (steps !== "1:1/1") return "retention: " + steps;
+      const head = containing("div", "Retention after PHYS 232", main()).pop();
+      if (!head || !/1 who haven't taken PHYS 232 by Fall 2026 is left out/.test(text(head.parentNode)))
+        return "the retention card: " + (head ? text(head.parentNode).slice(0, 400) : "missing");
       return true;
     """),
 
@@ -1177,21 +1188,12 @@ CHECKS = [
       if (rows !== "CHEM 121|MATH 211|MATH 212|PHYS 101|PHYS 226|PHYS 232") return "courses: " + rows;
       if (!containing("button", "Courses: the 6 most taken", main()).length) return "the Courses button: " + text(main()).slice(0, 200);
 
-      // Retention: all three registered in their first fall or spring, and
-      // Jane and John, who started in Spring 2026, again in Fall 2026.
-      const ret = main().querySelector('[data-bc-chart="retention"]');
-      if (!ret) return "no retention chart";
-      const steps = $$("[data-step]", ret).map((c) => c.getAttribute("data-step") + ":" +
-        c.getAttribute("data-enrolled") + "/" + c.getAttribute("data-eligible")).join(" ");
-      if (steps !== "1:3/3 2:2/2") return "retention: " + steps;
-      if (!/100%3 of 3/.test(text(ret.querySelector('[data-step="1"]')))) return "semester 1's label: " + text(ret.querySelector('[data-step="1"]'));
-      // Shares are of the three who started. Mary-Jo started this fall, so
-      // has not had a semester 2: hatched, not counted as gone.
-      const two = ret.querySelector('[data-step="2"]');
-      if (!/67%2 of 3/.test(text(two))) return "semester 2's label: " + text(two);
-      if (!two.querySelector('[data-not-yet="1"]') || two.querySelector("[data-away]")) return "semester 2's parts";
-      if (two.lastChild.offsetHeight !== ret.querySelector('[data-step="1"]').lastChild.offsetHeight)
-        return "the bars are not all the height of the start";
+      // Retention counts the falls and springs after this class, and this
+      // class is this term's, so there are none yet: the card says so.
+      if (main().querySelector('[data-bc-chart="retention"]')) return "a retention chart before any semester after the class";
+      const retCard = containing("div", "Retention after PHYS 101", main()).pop();
+      if (!retCard || !/No fall or spring has begun since Fall 2026 yet/.test(text(retCard.parentNode)))
+        return "the retention card: " + (retCard ? text(retCard.parentNode).slice(0, 300) : "missing");
       // GPA: Jane's and John's after their first semester, Spring 2026. Jane's
       // summer B+ before it counts; Mary-Jo has no grade yet, and Fall 2026 has none.
       const gpa = main().querySelector('[data-bc-chart="gpa"]');
@@ -1222,9 +1224,6 @@ CHECKS = [
       click(flow.querySelector('rect[data-col="Fall 2026"][data-major="Physics"]'));
       await waitFor("the two physics majors selected", () => /Selected 2 students: Physics, Fall 2026$/.test(status()));
 
-      // Nobody missed semester 2, so a click selects the two who registered.
-      click(ret.querySelector('[data-step="2"]'));
-      await waitFor("two selected", () => /Selected 2 students: Semester 2, registered$/.test(status()));
 
       // Enrolment counts these three students, withdrawals included.
       if (n("enrolment", "PHYS 232", "Spring 2026") !== 2) return "PHYS 232 in Spring 2026: " + n("enrolment", "PHYS 232", "Spring 2026");
@@ -1461,6 +1460,59 @@ CHECKS = [
       const rows = Array.from(main().querySelector('[data-bc-chart="enrolment"]').rows).slice(1)
         .map((r) => r.getAttribute("data-course") + " " + r.lastChild.getAttribute("data-n")).join("|");
       if (rows !== "PHYS 226 2|PHYS 232 1|PHYS 420 2") return "PHYS 226's enrolment: " + rows;
+      return true;
+    """),
+
+    ("a class's retention counts the falls and springs after it, to the term under way", r"""
+      await booted();
+      // Last spring's PHYS 232: Jane and John both came back this fall.
+      const sel = app().querySelector("select");
+      sel.value = "202520";
+      sel.dispatchEvent(new Event("change"));
+      click(await waitFor("PHYS 232", () => sectionRows().filter((r) => /PHYS 232/.test(text(r)))[0], 9000));
+      await waitFor("its roster", () => $$("img", main()).length === 2, 9000);
+      click(byText("button", "Charts", main()));
+      const ret = await waitFor("the retention chart", () => main().querySelector('[data-bc-chart="retention"]'), 15000);
+      const steps = $$("[data-step]", ret).map((c) => c.getAttribute("data-step") + ":" +
+        c.getAttribute("data-enrolled") + "/" + c.getAttribute("data-start")).join(" ");
+      if (steps !== "1:2/2") return "steps: " + steps;
+      // The semester is named, since the whole class counts from one term.
+      const one = ret.querySelector('[data-step="1"]');
+      if (!/100%2 of 2/.test(text(one))) return "the label: " + text(one);
+      if (!/^1Fall 2026/.test(text(ret.children[1]))) return "the axis: " + text(ret.children[1]);
+      if (!/after PHYS 232/.test(text(ret))) return "the axis caption: " + text(ret);
+      if (!containing("div", "Retention after PHYS 232", main()).length) return "the card's title";
+      // Everyone registered, so a click selects them.
+      click(one);
+      await waitFor("both selected", () => /Selected 2 students: Semester 1 after PHYS 232.*, Fall 2026, registered$/.test(status()));
+      return true;
+    """),
+
+    ("retention after a course counts from the term each student took it, and one this term has had none yet", r"""
+      await booted();
+      const row = (termCode, course, final) => ({ termCode, course: course || "X " + termCode, final: final || "" });
+      // A takes the course in Spring 2025, skips the fall, and is back for
+      // Spring 2026; B takes it in Summer 2025, so counts from Fall 2025.
+      const A = { key: "a", name: "A", history: [row("202420", "PHYS 231", "B"), row("202520"), row("202610")] };
+      const B = { key: "b", name: "B", history: [row("202430", "PHYS 231", "C"), row("202510"), row("202520")] };
+      const C = { key: "c", name: "C", history: [row("202610", "PHYS 231")] };       // taking it now
+      const D = { key: "d", name: "D", history: [row("202510")] };                    // never took it
+      const E = { key: "e", name: "E", history: null };                               // couldn't load
+      const at = (s) => courseTerm(s, "PHYS 231", "202610");
+      if (at(A) !== "202420" || at(C) !== "202610" || at(D) !== null) return "course terms: " + [at(A), at(C), at(D)].join();
+      const t = retentionTally([A, B, C, D, E], "202610", at);
+      const shape = t.steps.map((st) => st.step + ":" + st.enrolled.length + "/" + st.eligible.length + "/" + st.notYet.length).join(" ");
+      // Both count from Fall 2025. A: away then, back for Spring and Fall 2026.
+      // B: Fall 2025 and Spring 2026, then not this fall. C has had nothing
+      // after it, so is not there yet in every semester.
+      if (shape !== "1:1/2/1 2:2/2/1 3:1/2/1") return "steps: " + shape;
+      if (t.start !== 3) return "start: " + t.start;
+      if (t.unknown.map((s) => s.name).join() !== "D,E") return "unknown: " + t.unknown.map((s) => s.name).join();
+      // C counts from a later term than A and B, so no step is one term.
+      if (t.steps[0].term) return "a step named a term: " + t.steps[0].term;
+      // Everyone from one term: the steps are named.
+      const same = retentionTally([A], "202610", at);
+      if (same.steps.map((st) => st.term).join() !== "Fall 2025,Spring 2026,Fall 2026") return "terms: " + same.steps.map((st) => st.term).join();
       return true;
     """),
 
@@ -2803,6 +2855,7 @@ INTERNAL = {"a term is current until a few days after its exams",
             "semesters here count three to a year from the admit term, summers included",
             "a tally counts a student once a course and semester, and folds a session into its semester",
             "retention counts falls and springs from each student's first, and a gap is one semester away",
+            "retention after a course counts from the term each student took it, and one this term has had none yet",
             "GPA over time is cumulative from each student's start, and a semester without grades is skipped",
             "a grade sort puts WF between F and W, and a group's class is read off its name",
             "majors over time carry a summer into the fall after it and a semester away from the one before"}
@@ -2861,7 +2914,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -2962,7 +3015,7 @@ def main() -> int:
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
                           "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
                           "semestersHere, yearHere, "
-                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade} = window.__bp;\n") + script
+                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

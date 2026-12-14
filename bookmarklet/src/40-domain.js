@@ -87,6 +87,20 @@ function courseKey(c) { return String(c || "").replace(/\s+/g, "").toUpperCase()
  * shows the grade that stands. Within a term a graded row beats a withdrawn
  * one: a student who changed sections has both. */
 function courseGrade(s, course, termCode, inTerm) {
+  var best = courseAttempt(s, course, termCode, inTerm);
+  if (!best || !best.g) return null;
+  best.g.term = best.term;
+  best.g.termCode = best.termCode;
+  return best.g;
+}
+
+// The term code of the attempt courseGrade would read, graded yet or not.
+function courseTerm(s, course, termCode, inTerm) {
+  var best = courseAttempt(s, course, termCode, inTerm);
+  return best ? best.termCode : null;
+}
+
+function courseAttempt(s, course, termCode, inTerm) {
   var want = courseKey(course), shown = termOfCode(termCode), best = null;
   var limit = shown ? termNumber(shown) : Infinity;
   (s.history || []).forEach(function (c) {
@@ -100,10 +114,7 @@ function courseGrade(s, course, termCode, inTerm) {
     if (best && best.rank >= rank) return;
     best = { rank: rank, g: g, term: t.season + " " + t.year, termCode: String(c.termCode) };
   });
-  if (!best || !best.g) return null;
-  best.g.term = best.term;
-  best.g.termCode = best.termCode;
-  return best.g;
+  return best;
 }
 
 function gpaOf(courses) {
@@ -519,22 +530,43 @@ function firstOf(set) {
   return lo;
 }
 
-/* Retention: for each semester from the start, the students who have had
- * that many (eligible), and which of them registered in it (enrolled) or did
- * not (away); notYet is the rest of the group, who started too recently to
- * have had it. Semester 1 is everyone, by definition, and is the number the
- * chart takes its shares of. A student who misses one and comes back is away
- * for that one only. unknown is whoever has no registration to start from by
- * the term shown: no history, or none yet.
+/* The first fall or spring after a term: for a summer, the fall that follows. */
+function nextRegular(t) { return t.season === "Summer" ? t.year * 2 + 1 : regularIndex(t) + 1; }
+
+/* Retention: for each semester counted, the students who have had that many
+ * (eligible), and which of them registered in it (enrolled) or did not
+ * (away); notYet is the rest of the group, who have not had that many yet.
+ * start is how many are counted at all, the number the chart takes its
+ * shares of. A student who misses one and comes back is away for that one
+ * only. unknown is whoever there is nothing to count from for.
+ *
+ * Counted in one of two ways. With anchorOf, a function giving the term
+ * code of a course each student took, it counts the falls and springs after
+ * that term: how many of a class came back, which is what a course's effect
+ * on retention would show in. A student whose course is in the term counted
+ * to has had none yet. Without it, from each student's own first fall or
+ * spring, so a group that started over several years compares like with
+ * like; that first semester is everyone, by definition.
+ *
+ * Counted up to termCode. Where every student counts from the same semester,
+ * each step carries its term's name (st.term).
  *
  * The history cannot tell a graduate from someone who left: both stop
  * registering. */
-function retentionTally(students, termCode) {
-  var last = lastRegular(termCode), steps = [], unknown = [], known = [];
+function retentionTally(students, termCode, anchorOf) {
+  var last = lastRegular(termCode), steps = [], unknown = [], known = [], starts = {};
   students.forEach(function (s) {
-    var on = s.history ? regularTermsOf(s) : {}, start = firstOf(on);
-    if (start === null || last === null || start > last) { unknown.push(s); return; }
+    var on = s.history ? regularTermsOf(s) : {}, start = null;
+    if (!anchorOf) start = firstOf(on);
+    else if (s.history) {
+      var a = termOfCode(anchorOf(s));
+      start = a ? nextRegular(a) : null;
+    }
+    // A course in the term counted to has had nothing after it yet, but it
+    // still counts in the class; a start after that is nothing to go on.
+    if (start === null || last === null || start > last + (anchorOf ? 1 : 0)) { unknown.push(s); return; }
     known.push(s);
+    starts[start] = true;
     for (var i = start; i <= last; i++) {
       var st = steps[i - start] || (steps[i - start] =
         { step: i - start + 1, eligible: [], enrolled: [], away: [] });
@@ -542,8 +574,10 @@ function retentionTally(students, termCode) {
       (on[i] ? st.enrolled : st.away).push(s);
     }
   });
+  var one = Object.keys(starts).length === 1 ? +Object.keys(starts)[0] : null;
   steps.forEach(function (st) {
     st.notYet = known.filter(function (s) { return st.eligible.indexOf(s) < 0; });
+    if (one !== null) st.term = columnLabel(one + st.step - 1);
   });
   return { steps: steps, unknown: unknown, start: known.length };
 }

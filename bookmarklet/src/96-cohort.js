@@ -20,21 +20,25 @@ function cohortCard(title, sub, body) {
 
 function percent(n, of) { return of ? Math.round(n / of * 100) + "%" : ""; }
 
-/* A bar for each semester from the start, every one as tall as the group
- * that started, so each is read as a share of it: blue for those who
- * registered, a pale cap for those who did not, and a hatched top for those
- * who started too recently to have had that many semesters. The hatched part
- * is not counted as gone; it is there so a bar does not look like an exodus
- * when it is only a group that began at different times. Each bar is
- * labelled with the share of the start who registered.
+/* A bar for each semester counted, every one as tall as the group counted,
+ * so each is read as a share of it: blue for those who registered, a pale
+ * cap for those who did not, and a hatched top for those who have not had
+ * that many semesters yet. The hatched part is not counted as gone; it is
+ * there so a bar does not look like an exodus when it is only a group that
+ * began at different times. Each bar is labelled with the share of the
+ * whole who registered.
+ *
+ * `after` names the course counted from (retentionAnchor), or is null where
+ * each student is counted from their own start.
  *
  * A click selects the ones who did not register, because those are the
  * students somebody might follow up with; where everyone due did, it
  * selects them. */
 var RET_NOT_YET = "repeating-linear-gradient(135deg, #e6eaf0 0 3px, #fff 3px 6px)";
 
-function retentionChart(t) {
+function retentionChart(t, after) {
   var slot = 56, barW = 34, N = t.start;
+  var who = after ? "who took " + after : "who started";
   var box = el("div", { "data-bc-chart": "retention", style: { display: "inline-block" } });
   var plot = el("div", { style: { display: "flex", alignItems: "flex-end",
     height: RET_PLOT + 34 + "px", borderBottom: "1px solid #c7d0dd" } });
@@ -43,10 +47,10 @@ function retentionChart(t) {
   t.steps.forEach(function (st) {
     var n = st.eligible.length, kept = st.enrolled.length, gone = st.away.length,
       later = st.notYet.length;
-    var title = "Semester " + st.step;
+    var title = "Semester " + st.step + (after ? " after " + after : "") + (st.term ? ", " + st.term : "");
     var col = el("div", { "data-step": String(st.step), "data-eligible": String(n),
       "data-enrolled": String(kept), "data-start": String(N), tabindex: "0",
-      "aria-label": title + ": " + kept + " of the " + N + " who started registered" +
+      "aria-label": title + ": " + kept + " of the " + N + " " + who + " registered" +
         (later ? "; " + later + " not there yet" : ""), style: {
         flex: "0 0 " + slot + "px", height: "100%", display: "flex", flexDirection: "column",
         alignItems: "center", justifyContent: "flex-end" } });
@@ -70,9 +74,10 @@ function retentionChart(t) {
     var pick = gone ? st.away : st.enrolled;
     chartHot(col, col, "#f1f6fd", function () {
       var out = [el("div", { text: title, style: { fontWeight: "700" } }),
-        el("div", { text: kept + " of the " + plural(N, "student") + " who started registered (" +
+        el("div", { text: kept + " of the " + plural(N, "student") + " " + who + " registered (" +
           percent(kept, N) + ")", style: { color: "#6b7280" } })];
-      if (later) out.push(el("div", { text: later + " started too recently to have had a semester " + st.step +
+      if (later) out.push(el("div", { text: later + (after ? " took it" : " started") +
+        " too recently to have had a semester " + st.step + (after ? " after it" : "") +
         "; of the " + n + " who have, " + percent(kept, n) + " registered", style: { color: "#6b7280" } }));
       out[out.length - 1].style.marginBottom = "4px";
       if (gone) out.push(el("div", { style: { color: "#41556f" } }, [
@@ -86,17 +91,21 @@ function retentionChart(t) {
     }, function () { return pick; },
       title + (gone ? ", not registered" : ", registered"), true);
     plot.appendChild(col);
-    names.appendChild(el("div", { text: String(st.step),
-      style: { flex: "0 0 " + slot + "px", textAlign: "center" } }));
+    names.appendChild(el("div", { style: { flex: "0 0 " + slot + "px", textAlign: "center" } }, [
+      el("div", { text: String(st.step) }),
+      st.term ? el("div", { text: st.term, style: { fontSize: "10px", color: "#9aa1ab", lineHeight: "13px" } }) : null]));
   });
   box.appendChild(plot);
   box.appendChild(names);
-  box.appendChild(el("div", { text: "semester from their start, falls and springs",
+  box.appendChild(el("div", { text: after ? "falls and springs after " + after : "semester from their start, falls and springs",
     style: { fontSize: "10.5px", color: "#6b7280" } }));
   // The three parts named, since two of them are greys.
   var key = el("div", { style: { display: "flex", gap: "14px", fontSize: "11px", color: "#41556f",
     marginTop: "8px" } });
-  [[CH_BLUE, "Registered"], ["#cdd4de", "Not registered"], [RET_NOT_YET, "Not there yet"]].forEach(function (k) {
+  var parts = [[CH_BLUE, "Registered"], ["#cdd4de", "Not registered"]];
+  // Only a group counted from different terms has anyone not there yet.
+  if (t.steps.some(function (st) { return st.notYet.length; })) parts.push([RET_NOT_YET, "Not there yet"]);
+  parts.forEach(function (k) {
     key.appendChild(el("span", { style: { display: "inline-flex", alignItems: "center", gap: "5px" } }, [
       el("span", { style: { width: "10px", height: "10px", borderRadius: "2px", background: k[0],
         boxShadow: "inset 0 0 0 1px rgba(0,0,0,.08)" } }),
@@ -106,16 +115,59 @@ function retentionChart(t) {
   return box;
 }
 
+/* What retention counts from. A class, or several shown together: the
+ * falls and springs after its term, since what is wanted is how many of a
+ * class carried on after it. A group named after a course ("PHYS 231"):
+ * after the term each student took it, or the term the name gives. Anything
+ * else has no course to count from, so each student counts from their own
+ * first fall or spring. */
+function retentionAnchor() {
+  var parts = viewParts();
+  if (parts.length && parts.every(function (p) { return p.kind === "section"; }))
+    return { what: parts.length === 1 ? parts[0].label : "these classes", group: false,
+      of: function (s) { return (s.inSection && s.inSection.term) || curTerm(); } };
+  var course = parts.length === 1 && parts[0].kind === "group" ? courseInName(parts[0].name) : null;
+  if (!course) return null;
+  var inTerm = parseTerm(parts[0].name), to = retentionTo();
+  return { what: course + (inTerm ? " in " + inTerm.season + " " + inTerm.year : ""), group: true,
+    of: function (s) { return courseTerm(s, course, to, inTerm); } };
+}
+
+/* Counted after a course, retention runs to the term under way, not the
+ * term shown: a class from two years ago is looked at in its own term, and
+ * the semesters after it are the point. A later term shown counts to it. */
+function retentionTo() {
+  var now = defaultTerm(), shown = termOfCode(curTerm());
+  var at = now ? termOfCode(now.code) : null;
+  return at && (!shown || termNumber(at) >= termNumber(shown)) ? now.code : curTerm();
+}
+
 function retentionCard(students) {
-  var t = retentionTally(students, curTerm());
-  var left = t.unknown.length;
-  var sub = "Of the students shown, the share of those who started who registered in each fall and " +
-    "spring, counted from each one's first. Summers are left out. Hatched is the part of the group " +
-    "that started too recently to have had that many. Someone who has graduated looks " +
-    "the same as someone who left: both stop registering." +
-    (left ? " " + left + " with no registration by " + curLabel() + " " +
-      (left === 1 ? "is" : "are") + " left out." : "");
-  return cohortCard("Retention", sub, t.steps.length ? retentionChart(t) : null);
+  var anchor = retentionAnchor();
+  if (!anchor) {
+    var t = retentionTally(students, curTerm());
+    var left = t.unknown.length;
+    var sub = "Of the students shown, the share of those who started who registered in each fall and " +
+      "spring, counted from each one's first. Summers are left out. Hatched is the part of the group " +
+      "that started too recently to have had that many. Someone who has graduated looks " +
+      "the same as someone who left: both stop registering." +
+      (left ? " " + left + " with no fall or spring registration by " + curLabel() + " " +
+        (left === 1 ? "is" : "are") + " left out." : "");
+    return cohortCard("Retention", sub, t.steps.length ? retentionChart(t, null) : null);
+  }
+  var to = retentionTo(), toLabel = columnLabel(lastRegular(to));
+  var ta = retentionTally(students, to, anchor.of);
+  var gone = ta.unknown.length;
+  var subA = "Of the students " + (anchor.group ? "shown who took " : "in ") + anchor.what +
+    ", the share who registered in each fall and spring after it, up to " + toLabel + ". " +
+    "Summers are left out. " + (anchor.group ? "Hatched is the part who took it too recently to have " +
+      "had that many semesters since. " : "") +
+    "Someone who has graduated looks the same as someone who left: both stop registering." +
+    (gone ? " " + gone + (anchor.group ? " who haven't taken " + anchor.what + " by " + toLabel :
+      " whose registrations couldn't be read") + " " + (gone === 1 ? "is" : "are") + " left out." : "");
+  if (!ta.steps.length && ta.start)
+    subA += " No fall or spring has begun since " + (anchor.group ? "it" : curLabel()) + " yet, so there is nothing to show.";
+  return cohortCard("Retention after " + anchor.what, subA, ta.steps.length ? retentionChart(ta, anchor.what) : null);
 }
 
 /* ---- GPA as they go ---------------------------------------------------------
