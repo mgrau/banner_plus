@@ -50,6 +50,24 @@ function majorRuns(rows) {
 var POINTS = { "A+": 4, A: 4, "A-": 3.7, "B+": 3.3, B: 3, "B-": 2.7, "C+": 2.3, C: 2,
                "C-": 1.7, "D+": 1.3, D: 1, "D-": 0.7, F: 0 };
 
+// A grade as Banner sends it, which may be null or padded, as "B+" or "".
+function gradeText(g) { return g == null ? "" : String(g).trim().toUpperCase(); }
+
+/* A student's grade in the class on screen, from its class list: the final
+ * once there is one, otherwise the midterm, otherwise null. */
+function classGrade(s) {
+  var fin = s.classFinal || "", mid = s.classMidterm || "";
+  return fin ? { grade: fin, final: true } : mid ? { grade: mid, final: false } : null;
+}
+
+/* For sorting by grade: A+ first, down to F, then withdrawals, then
+ * anything off the scale (a pass, an incomplete); no grade is -Infinity. */
+function gradeRank(g) {
+  if (!g) return -Infinity;
+  if (g.grade in POINTS) return POINTS[g.grade] + (g.grade === "A+" ? 0.1 : 0);
+  return /^W/.test(g.grade) ? -1 : -2;
+}
+
 function gpaOf(courses) {
   var p = 0, h = 0;
   (courses || []).forEach(function (c) {

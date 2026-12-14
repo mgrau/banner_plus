@@ -810,8 +810,8 @@ function saveColW() {
   try { localStorage.setItem(COLW_KEY, JSON.stringify(colW)); } catch (e) {}
 }
 
-var COLW_DEFAULT = { name: 190, uin: 92, majors: 210, standing: 95, admit: 100, semesters: 92,
-                     year: 62, email: 190, from: 200 };
+var COLW_DEFAULT = { name: 190, uin: 92, grade: 104, majors: 210, standing: 95, admit: 100,
+                     semesters: 92, year: 62, email: 190, from: 200 };
 var SEL_W = 30, PIC_W = 38;        // the two fixed leading columns
 
 // A pathway column carries a sentence, so it starts wide.
@@ -911,6 +911,33 @@ function tableColumns() {
       } },
     { key: "email", label: "Email", get: function (s) { return s.email || ""; } }
   ];
+  /* A class's own roster: each student's grade in it, beside the UIN. Only
+   * for one class, because a student in two of a view of several has two
+   * grades and a column has room for one. */
+  if (S.source.kind === "section")
+    COLS.splice(2, 0, { key: "grade", label: "Grade",
+      hint: "Grade in " + S.source.label + ": the final grade, or the midterm grade until there is one",
+      get: function (s) {
+        var g = classGrade(s);
+        return g ? g.grade + (g.final ? "" : " midterm") : "";
+      },
+      // A chip in the charts' colour for the grade, so a class reads at a glance.
+      paint: function (s, td) {
+        var g = classGrade(s);
+        if (!g) return;
+        td.textContent = "";
+        td.setAttribute("data-bc-grade", g.grade + (g.final ? "" : " midterm"));
+        var chip = chartChip(GRADE_COLOR[gradeBar({ final: g.grade })]);
+        chip.style.marginRight = "6px";
+        chip.style.verticalAlign = "0";
+        td.appendChild(chip);
+        td.appendChild(el("span", { text: g.grade, style: { fontWeight: "600" } }));
+        if (!g.final) td.appendChild(el("span", { text: " midterm", style: { color: "#6b7280" } }));
+      },
+      cmp: function (a, b) {
+        var x = gradeRank(classGrade(a)), y = gradeRank(classGrade(b));
+        return x === y ? byName(a, b) : x > y ? -1 : 1;
+      } });
   // In a view of several, which of them each student came from. The overlap
   // is often the reason for looking at several at once.
   if (S.source.kind === "multi")
