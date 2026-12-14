@@ -95,3 +95,132 @@ function retentionCard(students) {
       (left === 1 ? "is" : "are") + " left out." : "");
   return cohortCard("Retention", sub, t.steps.length ? retentionChart(t) : null);
 }
+
+/* ---- GPA as they go ---------------------------------------------------------
+ *
+ * Each student's cumulative GPA after each semester from their start, a dot
+ * apiece, over a box from the lower to the upper quartile with the median
+ * across it. Dots under 2.0, the usual line for good standing, are drawn in
+ * the red the grade charts give an F, and the line itself is marked. Colour
+ * repeats what the position says, so it is never the only cue.
+ *
+ * Pointing at a dot names the student; at a column, sums it up. A click on
+ * a column selects those under 2.0, the ones somebody might follow up with,
+ * or everyone in it where nobody is; a click on a dot selects that student.
+ */
+var GPA_PLOT = 170, GPA_SLOT = 70, GPA_AXIS = 30;
+var GPA_LOW = 2;
+var GPA_DOT = "#2370cd", GPA_DOT_LOW = "#b8262a", GPA_BOX = "#e3eefc";
+
+function gpaY(g) { return Math.round(GPA_PLOT - g / 4 * GPA_PLOT); }
+
+// A dot's place across its column: spread by rank, so a crowd at one GPA
+// fans out rather than stacking into a single dot.
+function gpaJitter(i, n) {
+  if (n < 2) return 0;
+  var spread = Math.min(46, 6 + n * 2);
+  return Math.round(((i * 7) % n / (n - 1) - 0.5) * spread);
+}
+
+function gpaChart(t) {
+  // Room above 4.0, or a perfect GPA's dot and the top label are clipped.
+  var box = el("div", { "data-bc-chart": "gpa", style: { display: "inline-block", paddingTop: "8px" } });
+  var frame = el("div", { style: { display: "flex" } });
+  var axis = el("div", { style: { position: "relative", width: GPA_AXIS + "px", height: GPA_PLOT + "px",
+    flex: "0 0 auto" } });
+  [0, 1, 2, 3, 4].forEach(function (v) {
+    axis.appendChild(el("div", { text: v.toFixed(1), style: { position: "absolute", right: "6px",
+      top: gpaY(v) - 7 + "px", fontSize: "10.5px", lineHeight: "14px", color: "#6b7280",
+      fontVariantNumeric: "tabular-nums" } }));
+  });
+  frame.appendChild(axis);
+  var plot = el("div", { style: { position: "relative", display: "flex", height: GPA_PLOT + "px",
+    borderBottom: "1px solid #c7d0dd" } });
+  // Gridlines, recessive, and the good-standing line, dashed.
+  [1, 2, 3, 4].forEach(function (v) {
+    plot.appendChild(el("div", { style: { position: "absolute", left: "0", right: "0",
+      top: gpaY(v) + "px", borderTop: v === GPA_LOW ? "1px dashed #b8262a" : "1px solid #eef1f5" } }));
+  });
+  var names = el("div", { style: { display: "flex", marginLeft: GPA_AXIS + "px", fontSize: "11.5px",
+    color: "#6b7280", lineHeight: "16px" } });
+
+  t.steps.forEach(function (st) {
+    var gpas = st.points.map(function (p) { return p.gpa; });
+    var n = gpas.length, low = st.points.filter(function (p) { return p.gpa < GPA_LOW; });
+    var title = "Semester " + st.step;
+    var col = el("div", { "data-step": String(st.step), "data-n": String(n), "data-low": String(low.length),
+      style: { position: "relative", flex: "0 0 " + GPA_SLOT + "px", height: "100%" } });
+    if (n) {
+      var q1 = quantile(gpas, 0.25), med = quantile(gpas, 0.5), q3 = quantile(gpas, 0.75);
+      col.setAttribute("data-median", med.toFixed(2));
+      col.setAttribute("tabindex", "0");
+      col.setAttribute("aria-label", title + ": " + plural(n, "student") + ", median GPA " + med.toFixed(2) +
+        (low.length ? ", " + low.length + " under " + GPA_LOW.toFixed(1) : ""));
+      var mid = GPA_SLOT / 2;
+      col.appendChild(el("div", { style: { position: "absolute", left: mid - 16 + "px", width: "32px",
+        top: gpaY(q3) + "px", height: Math.max(1, gpaY(q1) - gpaY(q3)) + "px", background: GPA_BOX,
+        border: "1px solid #9dc8f7", boxSizing: "border-box", borderRadius: "3px" } }));
+      col.appendChild(el("div", { "data-median": "1", style: { position: "absolute", left: mid - 18 + "px",
+        width: "36px", top: gpaY(med) - 1 + "px", height: "2px", background: "#0e3d7e",
+        zIndex: "2", pointerEvents: "none" } }));
+      var columnTip = function () {
+        var out = [el("div", { text: title, style: { fontWeight: "700" } }),
+          el("div", { text: plural(n, "student") + " with grades · median " + med.toFixed(2),
+            style: { color: "#6b7280" } }),
+          el("div", { text: "Middle half " + q1.toFixed(2) + " to " + q3.toFixed(2) +
+            " · lowest " + gpas[0].toFixed(2) + " · highest " + gpas[n - 1].toFixed(2),
+            style: { color: "#6b7280", marginBottom: "4px" } })];
+        if (low.length) out.push(el("div", { style: { color: "#41556f" } }, [
+          el("b", { text: "Under " + GPA_LOW.toFixed(1) + ": " }),
+          document.createTextNode(low.map(function (p) { return p.s.name + " (" + p.gpa.toFixed(2) + ")"; })
+            .slice(0, CHART_NAMES).join(", ") + (low.length > CHART_NAMES ? ", and " + (low.length - CHART_NAMES) + " more" : ""))]));
+        out.push(el("div", { text: "Click to select " + (low.length ? "the " + low.length + " under " + GPA_LOW.toFixed(1)
+            : n === 1 ? "this student" : "these " + n),
+          style: { color: "#9aa1ab", fontSize: "11px", marginTop: "4px" } }));
+        return out;
+      };
+      st.points.forEach(function (p, i) {
+        var under = p.gpa < GPA_LOW;
+        var dot = el("div", { "data-gpa": p.gpa.toFixed(2), style: { position: "absolute",
+          left: mid - 4 + gpaJitter(i, n) + "px", top: gpaY(p.gpa) - 4 + "px", width: "8px", height: "8px",
+          borderRadius: "50%", background: under ? GPA_DOT_LOW : GPA_DOT, boxShadow: "0 0 0 1.5px #fff",
+          zIndex: "1" } });
+        chartHot(dot, dot, null, function () {
+          return [el("div", { text: p.s.name, style: { fontWeight: "700" } }),
+            el("div", { text: "GPA " + p.gpa.toFixed(2) + " after " + title.toLowerCase() + ", on " +
+              p.hours + " graded credits", style: { color: "#6b7280" } }),
+            el("div", { text: "Click to select", style: { color: "#9aa1ab", fontSize: "11px", marginTop: "4px" } })];
+        }, function () { return [p.s]; }, p.s.name + ", " + title, true);
+        // Back to the column's tooltip when the pointer leaves the dot for it.
+        var out = dot.onmouseleave;
+        dot.onmouseleave = function () { out(); col.onmouseenter(); };
+        col.appendChild(dot);
+      });
+      chartHot(col, col, "#f6f9fe", columnTip, function () { return low.length ? low : st.points; },
+        title + (low.length ? ", under " + GPA_LOW.toFixed(1) : ""), true);
+    }
+    plot.appendChild(col);
+    names.appendChild(el("div", { style: { flex: "0 0 " + GPA_SLOT + "px", textAlign: "center" } }, [
+      el("div", { text: String(st.step) }),
+      el("div", { text: n ? "n = " + n : "no grades", style: { fontSize: "10px", color: "#9aa1ab" } })]));
+  });
+  frame.appendChild(plot);
+  box.appendChild(frame);
+  box.appendChild(names);
+  box.appendChild(el("div", { text: "semester from their start, falls and springs",
+    style: { fontSize: "10.5px", color: "#6b7280", marginLeft: GPA_AXIS + "px" } }));
+  return box;
+}
+
+function gpaCard(students) {
+  var t = gpaTrend(students, curTerm());
+  var left = t.unknown.length;
+  var sub = "Each student's GPA so far after each fall and spring from their start, " +
+    "summer grades included, from the grades on their registration history: like the student pane's " +
+    "GPA, it misses repeats and transfer credit. The box is the middle half and the line across it " +
+    "the median; dots under the dashed 2.0 line are red." +
+    (left ? " " + left + " with no registration by " + curLabel() + " " +
+      (left === 1 ? "is" : "are") + " left out." : "");
+  var any = t.steps.some(function (st) { return st.points.length; });
+  return cohortCard("GPA over time", sub, any ? gpaChart(t) : null);
+}
