@@ -590,49 +590,87 @@ function quantile(sorted, q) {
   return lo + 1 < sorted.length ? sorted[lo] + (sorted[lo + 1] - sorted[lo]) * (at - lo) : sorted[lo];
 }
 
-/* The earliest term on a student's registration history, as a code, or
- * null: where "the major they started in" is asked about. Any term counts,
- * a summer or one later withdrawn from, since it is the major then that is
- * wanted, not whether they stayed. */
-function firstTermCode(s) {
-  var best = null, at = null;
-  (s.history || []).forEach(function (c) {
-    var t = termOfCode(c.termCode);
-    if (t && (at === null || termNumber(t) < at)) { at = termNumber(t); best = String(c.termCode).slice(0, 5) + "0"; }
-  });
-  return best;
-}
-
-/* Where the students shown started and where they are now, by major: the
- * first major (s.firstMajor, asked of Banner for firstTermCode) and the
- * primary major now (s.majors[0]). The `limit` majors with the most students,
- * on either side, keep their names; the rest are one OTHER_MAJORS.
+/* ---- majors over time --------------------------------------------------
  *
- * {majors: [names, most students first], links: [{from, to, students}],
- *  unknown: [students with either end unknown]}. */
+ * A column for every fall and spring from the earliest start in the group to
+ * the term shown, and each student's major in each from their first term on
+ * record to their last. s.majorAt is {termCode: major or null}, one entry a
+ * term on the record, summers included (loadMajorHistories asks Banner).
+ *
+ * A student's major in a column is the one Banner gave for the latest term
+ * on their record by then. So a summer counts towards the fall after it
+ * (Jane's summer in Biology shows in that fall's column), and a semester
+ * away carries the major before it: a change of major is not a registration,
+ * and retention is where gaps show. A term Banner named no major for carries
+ * the one before, or before the first named one, that one.
+ */
+function columnOf(t) { return t.season === "Summer" ? t.year * 2 + 1 : regularIndex(t); }
+function columnLabel(i) { return (i % 2 ? "Fall " : "Spring ") + Math.floor(i / 2); }
+function columnEnd(i) { return termNumber({ year: Math.floor(i / 2), season: i % 2 ? "Fall" : "Spring" }); }
+
+/* {columns: [{i, label}], majors: [names, most students first, OTHER_MAJORS
+ *  last], nodes: [{major: [students]}] a column, links: [{col, from, to,
+ *  students}] from column col to the next, unknown: [students]}. The `limit`
+ * majors held by the most students keep their names; the rest are one
+ * OTHER_MAJORS. */
 var OTHER_MAJORS = "Other majors";
-function majorFlow(students, limit) {
-  var known = [], unknown = [], count = {};
+function majorTimeline(students, termCode, limit) {
+  var shown = termOfCode(termCode), last = lastRegular(termCode);
+  var paths = [], unknown = [], held = {};
   students.forEach(function (s) {
-    var a = s.firstMajor, b = (s.majors || [])[0];
-    if (!a || !b || b === "—") { unknown.push(s); return; }
-    known.push({ s: s, from: a, to: b });
-    count[a] = (count[a] || 0) + 1;
-    count[b] = (count[b] || 0) + 1;
+    var terms = [];
+    Object.keys(s.majorAt || {}).forEach(function (code) {
+      var t = termOfCode(code);
+      if (t && shown && termNumber(t) <= termNumber(shown))
+        terms.push({ n: termNumber(t), col: columnOf(t), major: s.majorAt[code] });
+    });
+    terms.sort(function (x, y) { return x.n - y.n; });
+    var named = terms.filter(function (t) { return t.major; });
+    if (!named.length || last === null || terms[0].col > last) { unknown.push(s); return; }
+    var from = terms[0].col, to = Math.min(terms[terms.length - 1].col, last);
+    var cur = named[0].major, k = 0, steps = {};
+    for (var i = from; i <= to; i++) {
+      while (k < terms.length && terms[k].n <= columnEnd(i)) {
+        if (terms[k].major) cur = terms[k].major;
+        k++;
+      }
+      steps[i] = cur;
+      (held[cur] = held[cur] || {})[s.key] = true;
+    }
+    paths.push({ s: s, from: from, to: to, steps: steps });
   });
+  var count = {};
+  Object.keys(held).forEach(function (m) { count[m] = Object.keys(held[m]).length; });
   var ranked = Object.keys(count).sort(function (x, y) { return count[y] - count[x] || x.localeCompare(y); });
-  var named = {};
-  ranked.slice(0, ranked.length > limit ? limit - 1 : limit).forEach(function (m) { named[m] = true; });
-  function name(m) { return named[m] ? m : OTHER_MAJORS; }
-  var links = {}, majors = [];
-  known.forEach(function (k) {
-    var key = name(k.from) + "\n" + name(k.to);
-    (links[key] = links[key] || { from: name(k.from), to: name(k.to), students: [] }).students.push(k.s);
+  var keep = {};
+  ranked.slice(0, ranked.length > limit ? limit - 1 : limit).forEach(function (m) { keep[m] = true; });
+  function name(m) { return keep[m] ? m : OTHER_MAJORS; }
+  var majors = ranked.filter(function (m) { return keep[m]; });
+  if (majors.length < ranked.length) majors.push(OTHER_MAJORS);
+
+  var lo = null, hi = null;
+  paths.forEach(function (p) {
+    if (lo === null || p.from < lo) lo = p.from;
+    if (hi === null || p.to > hi) hi = p.to;
   });
-  ranked.forEach(function (m) { if (majors.indexOf(name(m)) < 0 && named[m]) majors.push(m); });
-  if (ranked.some(function (m) { return !named[m]; })) majors.push(OTHER_MAJORS);
-  return { majors: majors, unknown: unknown,
-    links: Object.keys(links).map(function (k) { return links[k]; }) };
+  var columns = [], nodes = [], links = [];
+  for (var c = lo; paths.length && c <= hi; c++) {
+    columns.push({ i: c, label: columnLabel(c) });
+    nodes.push({});
+  }
+  var byKey = {};
+  paths.forEach(function (p) {
+    for (var i = p.from; i <= p.to; i++) {
+      var m = name(p.steps[i]), col = i - lo;
+      (nodes[col][m] = nodes[col][m] || []).push(p.s);
+      if (i === p.to) continue;
+      var n = name(p.steps[i + 1]), key = col + "\n" + m + "\n" + n;
+      var l = byKey[key];
+      if (!l) links.push(l = byKey[key] = { col: col, from: m, to: n, students: [] });
+      l.students.push(p.s);
+    }
+  });
+  return { columns: columns, majors: majors, nodes: nodes, links: links, unknown: unknown };
 }
 
 // An axis top for a count: the count itself while small, then a round number.

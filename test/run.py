@@ -1205,12 +1205,22 @@ CHECKS = [
       click(gpa.querySelector('[data-gpa="3.60"]'));
       await waitFor("Jane selected", () => /Selected 1 student: Jane A Doe, Semester 1$/.test(status()));
 
-      // Majors: Jane started in Biology, in Summer 2025; the others haven't changed.
-      const flow = await waitFor("the majors flow", () => main().querySelector('[data-bc-chart="majors"]'), 9000);
-      const bands = $$("path", flow).map((p) => p.getAttribute("data-from") + ">" + p.getAttribute("data-to") + ":" +
-        p.getAttribute("data-n")).sort().join("|");
-      if (bands !== "Astrophysics>Astrophysics:1|Biology>Physics:1|Physics>Physics:1") return "majors: " + bands;
-      if (!/Physics 2/.test(flow.textContent)) return "Physics now should count 2: " + flow.textContent;
+      // Majors over time: Jane was in Biology in Summer 2025, which shows in
+      // the fall after it, and in Physics since; John and Mary-Jo haven't changed.
+      const flow = await waitFor("the majors chart", () => main().querySelector('[data-bc-chart="majors"]'), 9000);
+      const cols = $$("[data-col-head]", flow.parentNode).map(text).join("|");
+      if (cols !== "Fall 2025|Spring 2026|Fall 2026") return "majors' columns: " + cols;
+      const bands = $$("path", flow).map((p) => p.getAttribute("data-col") + ":" + p.getAttribute("data-from") + ">" +
+        p.getAttribute("data-to") + ":" + p.getAttribute("data-n")).sort().join("|");
+      if (bands !== "Fall 2025:Biology>Physics:1|Spring 2026:Astrophysics>Astrophysics:1|Spring 2026:Physics>Physics:1")
+        return "majors: " + bands;
+      // The change is drawn stronger than a stay.
+      const op = (from) => +flow.querySelector('path[data-from="' + from + '"]').getAttribute("fill-opacity");
+      if (!(op("Biology") > op("Astrophysics"))) return "a change is not drawn stronger than a stay";
+      if (!/Physics 2/.test(flow.textContent)) return "Physics this fall should count 2: " + flow.textContent;
+      // A block is a column's students in a major: a click selects them.
+      click(flow.querySelector('rect[data-col="Fall 2026"][data-major="Physics"]'));
+      await waitFor("the two physics majors selected", () => /Selected 2 students: Physics, Fall 2026$/.test(status()));
 
       // Nobody missed semester 2, so a click selects the two who registered.
       click(ret.querySelector('[data-step="2"]'));
@@ -1496,27 +1506,35 @@ CHECKS = [
       return true;
     """),
 
-    ("the majors flow runs from the first term's major to today's, and folds the smallest into Other", r"""
+    ("majors over time carry a summer into the fall after it and a semester away from the one before", r"""
       await booted();
-      // The first term is the earliest on the record, a summer or a session included.
-      if (firstTermCode({ history: [{ termCode: "202510" }, { termCode: "202430" }, { termCode: "202617" }] }) !== "202430")
-        return "first term: " + firstTermCode({ history: [{ termCode: "202510" }, { termCode: "202430" }] });
-      if (firstTermCode({ history: [{ termCode: "202617" }] }) !== "202610") return "a session is its semester";
-      if (firstTermCode({ history: null }) !== null) return "no record, no first term";
-      const st = (name, first, now) => ({ key: name, name, firstMajor: first, majors: now ? [now] : [] });
-      const group = [st("a", "Biology", "Physics"), st("b", "Physics", "Physics"), st("c", "Physics", "Physics"),
-        st("d", "Chemistry", "Physics"), st("e", "Art", "Music"), st("f", null, "Physics"), st("g", "Physics", "—")];
-      const shape = (f) => f.links.map((l) => l.from + ">" + l.to + ":" + l.students.length)
-        .sort().join("|");
-      const all = majorFlow(group, 6);
-      if (shape(all) !== "Art>Music:1|Biology>Physics:1|Chemistry>Physics:1|Physics>Physics:2") return "flow: " + shape(all);
-      // Most students first, across both sides: Physics on 6 ends, then the rest by name.
-      if (all.majors.join() !== "Physics,Art,Biology,Chemistry,Music") return "order: " + all.majors.join();
-      if (all.unknown.map((s) => s.name).join() !== "f,g") return "unknown: " + all.unknown.map((s) => s.name).join();
+      const st = (name, majorAt) => ({ key: name, name, majorAt });
+      const group = [
+        // Biology in Fall 2024; no major named for Spring 2025, so it carries;
+        // Physics from Fall 2025, through a spring away, to now.
+        st("a", { "202410": "Biology", "202420": null, "202510": "Physics", "202610": "Physics" }),
+        // A summer start counts in the fall after it; last on record in Spring 2026.
+        st("b", { "202430": "Chemistry", "202520": "Physics" }),
+        st("c", { "202410": null }),                 // Banner never named one
+        st("d", undefined),                          // not loaded
+        st("e", { "202620": "Art" }),                // after the term shown
+        st("f", { "202610": "Art" })];               // this fall only
+      const t = majorTimeline(group, "202610", 6);
+      if (t.columns.map((c) => c.label).join("|") !== "Fall 2024|Spring 2025|Fall 2025|Spring 2026|Fall 2026")
+        return "columns: " + t.columns.map((c) => c.label).join("|");
+      const shape = (f) => f.links.map((l) => l.col + ":" + l.from + ">" + l.to + ":" + l.students.length).sort().join("|");
+      if (shape(t) !== "0:Biology>Biology:1|1:Biology>Physics:1|2:Chemistry>Physics:1|2:Physics>Physics:1|3:Physics>Physics:1")
+        return "links: " + shape(t);
+      const last = t.nodes[4];
+      if (Object.keys(last).sort().map((m) => m + last[m].length).join() !== "Art1,Physics1") return "this fall: " + JSON.stringify(Object.keys(last));
+      if (t.unknown.map((s) => s.name).join() !== "c,d,e") return "unknown: " + t.unknown.map((s) => s.name).join();
+      // Most students first, then by name.
+      if (t.majors.join() !== "Physics,Art,Biology,Chemistry") return "order: " + t.majors.join();
       // With room for three, two keep their names and the rest are Other majors.
-      const three = majorFlow(group, 3);
+      const three = majorTimeline(group, "202610", 3);
       if (three.majors.join() !== "Physics,Art,Other majors") return "three: " + three.majors.join();
-      if (shape(three) !== "Art>Other majors:1|Other majors>Physics:2|Physics>Physics:2") return "three's flow: " + shape(three);
+      if (shape(three) !== "0:Other majors>Other majors:1|1:Other majors>Physics:1|2:Other majors>Physics:1|2:Physics>Physics:1|3:Physics>Physics:1")
+        return "three's links: " + shape(three);
       return true;
     """),
 
@@ -2786,8 +2804,8 @@ INTERNAL = {"a term is current until a few days after its exams",
             "a tally counts a student once a course and semester, and folds a session into its semester",
             "retention counts falls and springs from each student's first, and a gap is one semester away",
             "GPA over time is cumulative from each student's start, and a semester without grades is skipped",
-            "the majors flow runs from the first term's major to today's, and folds the smallest into Other",
-            "a grade sort puts WF between F and W, and a group's class is read off its name"}
+            "a grade sort puts WF between F and W, and a group's class is read off its name",
+            "majors over time carry a summer into the fall after it and a semester away from the one before"}
 
 # Checks that start somewhere other than the class-list page. The default is
 # the class list because that is where most people click it; /menu is the case
@@ -2843,7 +2861,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorFlow, firstTermCode, gradeRank, courseInName, courseGrade };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -2944,7 +2962,7 @@ def main() -> int:
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
                           "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
                           "semestersHere, yearHere, "
-                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorFlow, firstTermCode, gradeRank, courseInName, courseGrade} = window.__bp;\n") + script
+                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

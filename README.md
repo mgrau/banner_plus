@@ -164,11 +164,15 @@ a dot apiece, over a box from the lower to the upper quartile with the median
 across it. Dots under 2.0 are red, and clicking a semester selects those
 students. Like the student pane's GPA, it is worked out from the letter grades,
 so it misses repeats and transfer credit.
-**Majors** runs from the major each student had in the first term on their
-record to their major now, with a band for each path as wide as the students
-on it. A band that runs level is a student who stayed. It asks Banner once per
-student for that first term's major, which the student pane's major history
-also uses and shares.
+**Majors over time** has a column for each fall and spring, oldest on the
+left and the term shown on the right, with each student's major in each from
+the first term on their record to their last. Bands join one semester to the
+next, as wide as the students on them, and a band that changes major is drawn
+stronger than one that stays. A summer counts towards the fall after it, and a
+semester away keeps the major before it. Point at a band or a column's block
+for the names; click to select them. It asks Banner for the major in every
+term on each student's record, which the student pane's major history also
+uses and shares, so a big group's first look waits on it.
 
 Point at a cell for the names behind it. Click a cell, or one bar of a
 histogram, to select those students: the count above the roster follows, and
