@@ -29,6 +29,33 @@ function apiHeaders(extra) {
  * remembered per family, the same way the path prefix is. */
 var bareFor = {};
 
+function pause(ms) {
+  return new Promise(function (r) { setTimeout(r, ms); });
+}
+
+/* A 200 that is a web page, not data. fetch follows a redirect without
+ * saying so, so a session that has ended answers every call with the sign-in
+ * page it was sent to. A very large group's registrations have come back
+ * this way. Parsed as JSON it surfaced as "Unexpected token '<'", which said
+ * nothing about what happened. The page's title is kept in the message
+ * because it is the only clue to which page Banner sent.
+ * e.page marks it, so a caller can tell it from a refusal or a bad record. */
+function readJSON(r, family) {
+  return r.text().then(function (t) {
+    if (/^\s*</.test(t)) {
+      var m = /<title[^>]*>([^<]*)</i.exec(t);
+      var title = m ? m[1].replace(/\s+/g, " ").trim() : "";
+      if (DEBUG) console.log("[console] " + family + " answered with a page" +
+        (r.redirected ? ", redirected to " + r.url : ""));
+      var e = new Error("Banner sent a web page instead of data" +
+        (title ? " (\u201c" + title + "\u201d)" : ""));
+      e.page = true;
+      throw e;
+    }
+    return JSON.parse(t);
+  });
+}
+
 function fetchAs(family, url, accept, read) {
   function go(bare) {
     return fetch(url, {
@@ -44,9 +71,6 @@ function fetchAs(family, url, accept, read) {
    * refusal. Order: with headers, bare, then bare once more after a pause.
    * Banner answers 404 for a URL it does not serve, so a 401 never means the
    * endpoint is wrong. */
-  function pause(ms) {
-    return new Promise(function (r) { setTimeout(r, ms); });
-  }
   function transient(e) { return e.status === 401 || e.status === 403; }
 
   if (bareFor[family]) return go(true);
@@ -65,7 +89,7 @@ function fetchAs(family, url, accept, read) {
 }
 
 function fetchJSON(family, url) {
-  return fetchAs(family, url, "application/json", function (r) { return r.json(); });
+  return fetchAs(family, url, "application/json", function (r) { return readJSON(r, family); });
 }
 
 /* Not everything Banner answers is JSON. The course-detail family — the
@@ -92,7 +116,7 @@ var prefixFor = {};
 
 function withPrefix(family, run) {
   var order = prefixFor[family] ? [prefixFor[family]] : ["/ssb/", "/"];
-  var i = 0;
+  var i = 0, page = null;
   function attempt() {
     if (i >= order.length) {
       return Promise.reject(new Error(family + ": not found under /ssb/ or /"));
@@ -108,8 +132,11 @@ function withPrefix(family, run) {
       // Any other status is the right route refusing, and is the answer.
       // Retried, it came back as the other prefix's 404.
       var st = /HTTP (\d{3})/.exec(String(e && e.message));
+      if (e && e.page) page = page || e;
       if (i < order.length && (!st || st[1] === "404")) return attempt();
-      throw e;
+      // A page from the right route, then the wrong route's 404: the page is
+      // what happened, and a 404 would send the reader looking at the URL.
+      throw (page && st && st[1] === "404") ? page : e;
     });
   }
   return attempt();
@@ -144,7 +171,7 @@ function postJSON(family, body) {
       body: JSON.stringify(body)
     }).then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status + " " + family);
-      return r.json();
+      return readJSON(r, family);
     });
   });
 }

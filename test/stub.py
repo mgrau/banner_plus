@@ -400,6 +400,11 @@ def curriculum(pidm: str) -> dict:
                                   if s.get("second") else []}
 
 
+# What an ended session answers in place of data: a whole page, sent 200.
+SIGN_IN_PAGE = (b"<!DOCTYPE html>\n<html><head><title>Sign In</title></head>"
+                b"<body><form><input name=username></form></body></html>")
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     # Which prefix each family answers on, so the resolver has real work to do.
     SSB = {"classList/classListDetail", "courseList/courseList",
@@ -520,6 +525,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if u.path == "/shuffle-roster":
             self.server.roster_shuffled = True
             return self.send_json(True)
+        # The next n history requests (every one from here on, without n) are
+        # answered 200 with a sign-in page, the way Banner answers once the
+        # session behind it has ended and fetch has followed the redirect.
+        if u.path == "/page-history":
+            self.server.history_page = int(q.get("n", "-1"))
+            return self.send_json(True)
+        # How many history requests have arrived, so a check can see that a
+        # batch stopped asking.
+        if u.path == "/history-asks":
+            return self.send_json(self.server.history_asks)
         # This UIN's history takes a while, so a check can click past it.
         if u.path == "/slow-history":
             self.server.history_slow = q.get("uin")
@@ -735,6 +750,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"result": out})
 
         if fam == "registrationHistory/fetchRegistrationHistory":
+            self.server.history_asks += 1
+            if self.server.history_page:
+                self.server.history_page -= 1
+                return self.send_blob(SIGN_IN_PAGE, "text/html; charset=utf-8")
             if self.server.history_down:
                 return self.send_blob(b"session expired", "text/plain", 401)
             try:
@@ -790,6 +809,8 @@ def serve(port: int, console_js: str, hub_html: str, verbose: bool = False):
     srv.history_down = False   # see /refuse-history
     srv.history_crossed = 0    # see /cross-history
     srv.history_slow = None    # see /slow-history
+    srv.history_page = 0       # see /page-history
+    srv.history_asks = 0       # see /history-asks
     srv.grid_crossed = 0       # see /cross-grid
     srv.roster_shuffled = False  # see /shuffle-roster
     srv.profile_name_only = False  # see /profile-name-only
