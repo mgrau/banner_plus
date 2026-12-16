@@ -433,6 +433,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.server.current_student = p
             time.sleep(0.03)
 
+    def throttled(self):
+        """In throttle mode, whether this request is one Banner turns away.
+        It is answered 200 with a sign-in page, which is what fetch sees once
+        it has followed a redirect, and is counted against the budget only
+        when it reaches a real route."""
+        if self.server.throttle_after is None:
+            return False
+        if self.server.throttle_after > 0:
+            self.server.throttle_after -= 1
+            return False
+        self.server.throttle_count -= 1
+        if self.server.throttle_count <= 0:
+            self.server.throttle_after = None
+        self.send_blob(b"<!DOCTYPE html><html><head><title>Sign In</title></head>"
+                       b"<body></body></html>", "text/html; charset=utf-8")
+        return True
+
     def send_json(self, obj, code=200):
         body = json.dumps(obj).encode()
         self.send_response(code)
@@ -515,6 +532,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if u.path == "/session-student":
             self.server.session_mode = True
             return self.send_json(True)
+        # After the next `after` requests to Banner's routes, the following
+        # `count` are turned away with a sign-in page, as an overloaded or
+        # signed-out Banner might, and then it answers normally again.
+        if u.path == "/throttle":
+            self.server.throttle_after = int(q.get("after", "0"))
+            self.server.throttle_count = int(q.get("count", "1"))
+            return self.send_json(True)
         # From here on, a history answer names its student only by name, with
         # no bannerId, as ODU's may.
         if u.path == "/profile-name-only":
@@ -571,6 +595,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.server.hits.add(fam)
         if fam is None or not ok:
             return self.not_found()
+        if self.throttled():
+            return
 
         if fam == "searchStudent/getProfileDetails":
             # The student host is this host with studentssb in its name, as at ODU.
@@ -734,6 +760,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         fam, ok = self.route(u.path)
         if fam is None or not ok:
             return self.not_found()
+        if self.throttled():
+            return
 
         if fam == "studentPagesCommonSearch/searchResults":
             if body.get("searchType") not in ("Student", "Advisee"):
@@ -815,6 +843,8 @@ def serve(port: int, console_js: str, hub_html: str, verbose: bool = False):
     srv.roster_shuffled = False  # see /shuffle-roster
     srv.profile_name_only = False  # see /profile-name-only
     srv.session_mode = False   # see /session-student
+    srv.throttle_after = None  # see /throttle
+    srv.throttle_count = 0
     srv.current_student = None
     srv.navs = []              # pages loaded into a tab, in order; see /navs
     srv.verbose = verbose
