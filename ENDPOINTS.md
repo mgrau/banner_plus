@@ -255,6 +255,22 @@ asking for the rest of that batch (`PAGE_PAUSES` and `askHistory` in
 `30-banner.js`). With `?debug`, the console logs where a redirect ended up.
 The stub's `/page-history` mode answers this way.
 
+### How hard the console asks
+
+Whether Banner limits how many requests one session may make, and where that
+limit lies, **has not been measured**. A very large group (hundreds of
+students) costs roughly four requests a student: a search to resolve each UIN,
+a photo, a contact card, and a registration history. Every request goes
+through `bannerFetch` in `20-api.js`, which counts it. The first time Banner
+pushes back, the browser console warns `[console] Banner pushed back …` with
+the request number, the time since the first request, the requests in the
+last 10 and 60 seconds by family, the busiest 10 seconds, and the most
+requests in flight at once. When data comes back, a second warning gives how
+long that took. Pushback means a 429, a 5xx, or a web page from a route that
+has already answered with data. Loading a large group once with DevTools open
+should give the numbers. The stub's `/throttle?after=&count=` mode turns
+requests away like this.
+
 ### Meeting times
 
 `sectionDetails/getFacultyMeetingTimes?term=&courseReferenceNumber=` — note **no

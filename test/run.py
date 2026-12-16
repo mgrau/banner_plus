@@ -1718,6 +1718,37 @@ CHECKS = [
       return true;
     """),
 
+    ("when Banner pushes back, the console says how hard it was asking, and when it stops", r"""
+      const warns = [];
+      const warn = console.warn;
+      console.warn = (...a) => { warns.push(a.join(" ")); warn.apply(console, a); };
+      await openFall101();
+      const card = (re) => $$("img", main()).filter((i) => re.test(text(i.parentNode)))[0].parentNode;
+      // A first record, so the history route has answered with data.
+      click(card(/John Smith/));
+      await waitFor("John's schedule", () => containing("tr", "PHYS 420", rightPane()).length);
+      const pushed = () => warns.filter((w) => /Banner pushed back/.test(w));
+      if (pushed().length) return "pushback reported with none: " + pushed()[0];
+
+      await fetch("/throttle?after=0&count=1");
+      click(card(/Jane A Doe/));
+      await waitFor("the pushback report", () => pushed().length);
+      const w = pushed()[0];
+      if (!/^\[console\] Banner pushed back \(a web page for registrationHistory\/fetchRegistrationHistory\) at request \d+, [\d.]+ s after the first/.test(w))
+        return "report: " + w;
+      for (const part of [/Last 10 s: \d+\./, /Last 60 s: \d+ \(.*registrationHistory\/fetchRegistrationHistory \d+/,
+                          /Busiest 10 s: \d+\./, /Most at once: \d+\./])
+        if (!part.test(w)) return "the report lacks " + part + ": " + w;
+
+      // The next request is answered, and the console says so.
+      click(card(/Brien/));
+      await waitFor("the recovery report", () => warns.some((x) => /answered with data again/.test(x)));
+      const all = warns.join("\n");
+      if (/0123456\d|DOE|SMITH|Jane|John/.test(all)) return "a student is named in the log: " + all;
+      if (pushed().length !== 1) return pushed().length + " pushback reports for one episode";
+      return true;
+    """),
+
     ("a slow record does not land in the pane of the student clicked after it", r"""
       await openFall101();
       await fetch("/slow-history?uin=01234567");
@@ -3014,6 +3045,8 @@ def run_one(srv, url: str, timeout: int = 45) -> tuple[bool, str]:
     srv.profile_name_only = False
     srv.session_mode = False
     srv.current_student = None
+    srv.throttle_after = None
+    srv.throttle_count = 0
     srv.hits.clear()
     srv.navs.clear()
     profile = Path(tempfile.mkdtemp(prefix="bp-chrome-"))

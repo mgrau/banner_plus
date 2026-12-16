@@ -114,7 +114,8 @@ function warmUp() {
   }
 
   warmed = withPrefix("classListApp/classListPage", function (p) {
-    return fetch(base + p + "classListApp/classListPage", { credentials: "same-origin" })
+    return bannerFetch("classListApp/classListPage", base + p + "classListApp/classListPage",
+                       { credentials: "same-origin" }, true)
       .then(function (r) {
         if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
         return r.text();
@@ -176,7 +177,7 @@ function courseListOnce(term) {
     sectionDiag.keys = "request failed: " + (e.message || e);
     // classListApp/courses answers the same question as a form-encoded POST
     // and returns a bare array. Worth trying before reporting nothing.
-    return fetch(base + "/ssb/classListApp/courses", {
+    return bannerFetch("classListApp/courses", base + "/ssb/classListApp/courses", {
       method: "POST", credentials: "same-origin",
       headers: apiHeaders({ "Content-Type": "application/x-www-form-urlencoded" }),
       body: "filterText=&page=1&max=200&term=" + encodeURIComponent(term)
@@ -295,7 +296,7 @@ function fetchPhotoAt(attempt) {
   var qs = attempt.qs, family = attempt.family;
   return withPrefix(family, function (pre) {
     var url = base + pre + family + "?" + qs;
-    return fetch(url, { credentials: "same-origin" })
+    return bannerFetch(family, url, { credentials: "same-origin" })
       .then(function (r) {
         var ct = r.headers.get("content-type") || "";
         photoDiag.lastURL = url;

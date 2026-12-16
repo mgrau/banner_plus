@@ -12,6 +12,84 @@ var APP = /^\/StudentSelfService(\/|$)/i.test(location.pathname)
   ? "StudentSelfService" : "FacultySelfService";
 var base = location.origin + "/" + APP;
 
+/* ---- How hard the console is asking Banner ---------------------------------
+ *
+ * Banner has answered a very large group's requests with a web page instead
+ * of data. If that is Banner turning away too many requests, where its limit
+ * lies (how many, how fast, how many at once) is not known. So every request
+ * to Banner goes through bannerFetch and is counted. The first time Banner
+ * pushes back, the browser console says how hard the console had been
+ * asking, and when Banner answers with data again, how long that took.
+ *
+ * Pushback is a 429, a 5xx, or a web page from a route that has already
+ * answered with data. A route still being found can answer with the app
+ * shell, and that is a wrong guess, not pushback. Only endpoint families and
+ * counts are kept: no addresses, because a photo's carries a UIN. Episodes
+ * past the fifth are not reported, so a long outage can't flood the console.
+ * The student host's bridge is a separate page with its own requests, and is
+ * not counted here. */
+var reqLog = { times: [], fams: [], n: 0, inFlight: 0, peakInFlight: 0,
+               since: null, episodes: 0 };
+
+function bannerFetch(family, url, opts, wantPage) {
+  var L = reqLog;
+  L.n++;
+  if (L.times.length < 50000) { L.times.push(Date.now()); L.fams.push(family); }
+  if (++L.inFlight > L.peakInFlight) L.peakInFlight = L.inFlight;
+  return fetch(url, opts).then(function (r) {
+    L.inFlight--;
+    noteAnswer(family, r, wantPage);
+    return r;
+  }, function (e) {
+    L.inFlight--;
+    throw e;
+  });
+}
+
+function pushback(family, r, wantPage) {
+  if (r.status === 429 || r.status >= 500) return "HTTP " + r.status;
+  var html = /text\/html/i.test(r.headers.get("content-type") || "");
+  // prefixFor is the routes that have answered with data: see withPrefix.
+  if (r.ok && html && !wantPage && prefixFor[family]) return "a web page";
+  return null;
+}
+
+function secs(ms) { return (ms / 1000).toFixed(1) + " s"; }
+
+function rateReport(now) {
+  var L = reqLog, t = L.times, last10 = 0, last60 = 0, busiest = 0, by = {}, j = 0;
+  for (var i = 0; i < t.length; i++) {
+    if (now - t[i] <= 10000) last10++;
+    if (now - t[i] <= 60000) { last60++; by[L.fams[i]] = (by[L.fams[i]] || 0) + 1; }
+    while (t[i] - t[j] > 10000) j++;
+    if (i - j + 1 > busiest) busiest = i - j + 1;
+  }
+  var mix = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; })
+    .map(function (f) { return f + " " + by[f]; }).join(", ");
+  var span = t.length ? now - t[0] : 0;
+  return "at request " + L.n + ", " + secs(span) + " after the first (" +
+    (span ? (L.n / (span / 1000)).toFixed(1) : "?") + " a second on average). " +
+    "Last 10 s: " + last10 + ". Last 60 s: " + last60 + (mix ? " (" + mix + ")" : "") + ". " +
+    "Busiest 10 s: " + busiest + ". Most at once: " + L.peakInFlight + ".";
+}
+
+function noteAnswer(family, r, wantPage) {
+  var L = reqLog, now = Date.now(), why = pushback(family, r, wantPage);
+  if (why) {
+    if (L.since) { L.since.refused++; return; }
+    L.since = { at: now, n: L.n, refused: 0 };
+    if (++L.episodes <= 5)
+      console.warn("[console] Banner pushed back (" + why + " for " + family + ")" +
+        (r.redirected ? " after a redirect" : "") + " " + rateReport(now));
+  } else if (L.since && r.ok) {
+    if (L.episodes <= 5)
+      console.warn("[console] Banner answered with data again " + secs(now - L.since.at) +
+        " later, after " + (L.n - L.since.n) + " more requests, " + L.since.refused +
+        " of them also pushed back.");
+    L.since = null;
+  }
+}
+
 /* Look like Banner's own AJAX. Its recorded requests carry
  * X-Requested-With and, on several endpoints, X-Synchronizer-Token; without
  * them courseList/courseList answers 401 even though the session is valid and
@@ -58,10 +136,10 @@ function readJSON(r, family) {
 
 function fetchAs(family, url, accept, read) {
   function go(bare) {
-    return fetch(url, {
+    return bannerFetch(family, url, {
       credentials: "same-origin",
       headers: bare ? { Accept: accept } : apiHeaders({ Accept: accept })
-    }).then(function (r) {
+    }, /html/.test(accept)).then(function (r) {
       if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
       return read(r);
     });
@@ -165,7 +243,7 @@ function apiText(family, qs) {
 
 function postJSON(family, body) {
   return withPrefix(family, function (p) {
-    return fetch(base + p + family, {
+    return bannerFetch(family, base + p + family, {
       method: "POST", credentials: "same-origin",
       headers: apiHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(body)
