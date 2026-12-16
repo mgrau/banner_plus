@@ -1819,6 +1819,82 @@ CHECKS = [
       return true;
     """),
 
+    ("a group loads only as many students as Settings allows, and says how many it left", r"""
+      await openFall101();
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      const row = containing("label", "Largest group to load", drawer())[0];
+      if (!row) return "no group limit in Settings";
+      const box = row.querySelector("input");
+      if (box.value !== "100") return "the limit starts at " + box.value;
+      const set = (v) => { box.value = v; box.dispatchEvent(new Event("change")); };
+      set("");
+      if (box.value !== "100") return "an empty box became " + box.value;
+      set("2");
+      if (localStorage.getItem("banner_plus_group_cap") !== "2") return "the limit was not kept";
+      click(containing("button", "×", drawer())[0]);
+
+      // A new group opens at once, under the limit.
+      const cards = $$("img", main()).map((i) => i.parentNode);
+      const tickOf = (c) => Array.from(c.children).filter((n) => n.title === "Select")[0];
+      cards.forEach((c) => click(tickOf(c)));
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 3 students"))).parentNode;
+      $$("input", card)[0].value = "big crew";
+      click(byText("button", "Create group", card));
+      await waitFor("the first two", () => /^2 students · 1 more past the group limit in Settings/.test(status()),
+                    12000);
+      if ($$("img", main()).length !== 2) return $$("img", main()).length + " cards";
+      // Nobody is dropped from the group itself.
+      if (!/3 students/.test(text(groupRows()[0]))) return "the group's row: " + text(groupRows()[0]);
+
+      set("0");
+      click(sectionRows().filter((r) => /PHYS 101/.test(text(r)))[0]);
+      await waitFor("the class", () => $$("img", main()).length === 3 && !/^2 students/.test(status()), 9000);
+      click(groupRows()[0].children[0]);
+      await waitFor("everyone", () => highlighted(groupRows()[0]) && /^3 students/.test(status()) &&
+        !/group limit/.test(status()) && $$("img", main()).length === 3, 12000);
+      return true;
+    """),
+
+    ("Settings keeps a log of requests to Banner, and a view says when Banner gave trouble", r"""
+      await openFall101();
+      const card = (re) => $$("img", main()).filter((i) => re.test(text(i.parentNode)))[0].parentNode;
+      click(card(/John Smith/));
+      await waitFor("John's schedule", () => containing("tr", "PHYS 420", rightPane()).length);
+      const gear = containing("button", "⚙")[0];
+      const log = () => text(drawer().querySelector("[data-bc-reqlog]"));
+      click(gear);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      if (!/^\d+ requests to Banner since this tab opened/.test(log())) return "log: " + log();
+      if (!/No trouble/.test(log())) return "trouble with none: " + log();
+      if (!/registrationHistory\/fetchRegistrationHistory: \d+ asked, \d+ data/.test(log()))
+        return "no history route: " + log();
+      click(containing("button", "×", drawer())[0]);
+
+      await fetch("/throttle?after=0&count=1");
+      click(card(/Jane A Doe/));
+      await waitFor("Jane's schedule", () => containing("tr", "PHYS 420", rightPane()).length ||
+        /MATH 211/.test(text(rightPane())), 15000);
+      click(gear);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      const l = log();
+      if (!/First trouble: a web page for registrationHistory\/fetchRegistrationHistory, at request (\d+)/.test(l))
+        return "no first trouble: " + l;
+      if (!/Trouble by request: #\d+ a web page \(registrationHistory, [\d.]+ s\)/.test(l)) return "no list: " + l;
+      if (!/registrationHistory\/fetchRegistrationHistory: \d+ asked, \d+ data, 1 pages/.test(l))
+        return "the page is not counted: " + l;
+      if (/0123456\d|DOE|SMITH|Jane|John|bannerId/.test(l)) return "a student is named in the log: " + l;
+      click(containing("button", "×", drawer())[0]);
+
+      // A view that meets trouble while it loads says so in the status line.
+      await fetch("/throttle?after=0&count=1");
+      click(sectionRows().filter((r) => /PHYS 101/.test(text(r)))[0]);
+      await waitFor("the note", () => / · Banner gave trouble from request \d+ \(a web page\): Settings has the log$/.test(status()),
+                    12000);
+      return true;
+    """),
+
     ("a slow record does not land in the pane of the student clicked after it", r"""
       await openFall101();
       await fetch("/slow-history?uin=01234567");

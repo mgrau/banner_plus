@@ -33,6 +33,25 @@ function groupUins(g) {
   return (g.students || []).map(function (x) { return x.uin; }).filter(Boolean);
 }
 
+/* How many of a group's students to load, in the order they were added. A
+ * student costs Banner about five requests, and a group of seven hundred has
+ * ended the Banner session partway through while one of eighty has not (see
+ * "How hard the console asks" in ENDPOINTS.md). Until where Banner draws the
+ * line is known, a group loads its first hundred unless Settings says
+ * otherwise. 0 loads everyone. */
+var GROUP_CAP_KEY = "banner_plus_group_cap";
+var GROUP_CAP_DEFAULT = 100;
+
+function groupCap() {
+  var n;
+  try { n = localStorage.getItem(GROUP_CAP_KEY); } catch (e) { n = null; }
+  n = n === null ? NaN : parseInt(n, 10);
+  return isFinite(n) && n >= 0 ? n : GROUP_CAP_DEFAULT;
+}
+function setGroupCap(n) {
+  try { localStorage.setItem(GROUP_CAP_KEY, String(n)); } catch (e) {}
+}
+
 /* Search by name, for adding someone whose UIN you do not have. The same
  * endpoint that turns a UIN into a record handle takes firstName/lastName
  * instead; "Last, First" and "First Last" both land. */

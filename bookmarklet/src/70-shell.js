@@ -166,6 +166,8 @@ function drawerOpen(open) {
   // Hidden as well as translated: a transform alone leaves it in the tab
   // order and under the pointer.
   drawer.style.visibility = open ? "visible" : "hidden";
+  // Read as the drawer opens: the log is only worth reading as it stands now.
+  if (open) reqLogBox.textContent = requestReport();
 }
 
 var dHead = el("div", { style: { display: "flex", alignItems: "center", marginBottom: "2px" } });
@@ -266,6 +268,64 @@ drawer.appendChild(setting(channelBox, "Use the testing version",
   }));
 
 drawer.appendChild(pathwaySettings());
+
+var capRow = el("label", { style: { display: "block", padding: "10px 2px",
+  borderTop: "1px solid #eef1f5" } });
+var capHead = el("div", { style: { display: "flex", alignItems: "center", gap: "8px" } });
+capHead.appendChild(el("div", { text: "Largest group to load",
+  style: { fontSize: "13px", fontWeight: "600" } }));
+var capInput = el("input", { type: "number", min: "0", step: "10", value: String(groupCap()),
+  style: { marginLeft: "auto", width: "72px", padding: "3px 6px", font: "inherit",
+           fontSize: "13px", border: "1px solid #c7d0dd", borderRadius: "5px",
+           fontVariantNumeric: "tabular-nums" } });
+// A box left empty or nonsense keeps the limit it had, rather than lifting it.
+capInput.onchange = function () {
+  var n = parseInt(capInput.value, 10);
+  if (isFinite(n) && n >= 0) setGroupCap(n);
+  capInput.value = String(groupCap());
+};
+capHead.appendChild(capInput);
+capRow.appendChild(capHead);
+capRow.appendChild(el("div", { text: "A bigger group loads only its first students, " +
+  "in the order they were added. 0 loads everyone. Very large groups have ended " +
+  "the Banner session partway through.",
+  style: { fontSize: "11.5px", color: "#6b7280", lineHeight: "1.45", marginTop: "4px" } }));
+drawer.appendChild(capRow);
+
+/* The request log from 20-api, for a report of trouble with Banner without
+ * opening the browser's console. It names routes and counts, never students. */
+var reqLogRow = el("div", { style: { padding: "10px 2px", borderTop: "1px solid #eef1f5" } });
+var reqLogHead = el("div", { style: { display: "flex", alignItems: "center", gap: "8px" } });
+reqLogHead.appendChild(el("div", { text: "Requests to Banner",
+  style: { fontSize: "13px", fontWeight: "600" } }));
+var reqLogCopy = el("button", { text: "Copy", style: {
+  marginLeft: "auto", padding: "2px 10px", borderRadius: "5px", border: "1px solid #c7d0dd",
+  background: "#fff", color: "#41556f", cursor: "pointer", font: "inherit", fontSize: "12px" } });
+reqLogHead.appendChild(reqLogCopy);
+reqLogRow.appendChild(reqLogHead);
+var reqLogBox = el("pre", { style: { margin: "6px 0 0", padding: "6px 8px", maxHeight: "180px",
+  overflow: "auto", whiteSpace: "pre-wrap", wordBreak: "break-word", background: "#f6f8fa",
+  border: "1px solid #eef1f5", borderRadius: "5px", fontSize: "11px", lineHeight: "1.45",
+  color: "#41556f" } });
+reqLogBox.setAttribute("data-bc-reqlog", "");
+reqLogRow.appendChild(reqLogBox);
+reqLogCopy.onclick = function () {
+  var t = reqLogBox.textContent = requestReport();
+  function done() { reqLogCopy.textContent = "Copied"; setTimeout(function () {
+    reqLogCopy.textContent = "Copy"; }, 1500); }
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(t).then(done, function () { selectText(reqLogBox); });
+  else selectText(reqLogBox);
+};
+// Where the clipboard is refused, the text is selected for a ⌘C instead.
+function selectText(node) {
+  var r = document.createRange();
+  r.selectNodeContents(node);
+  var sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+drawer.appendChild(reqLogRow);
 
 var resetW = el("button", { text: "Reset table column widths", style: {
   width: "100%", marginTop: "12px", padding: "7px", borderRadius: "6px",

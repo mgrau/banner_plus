@@ -266,10 +266,19 @@ pushes back, the browser console warns `[console] Banner pushed back …` with
 the request number, the time since the first request, the requests in the
 last 10 and 60 seconds by family, the busiest 10 seconds, and the most
 requests in flight at once. When data comes back, a second warning gives how
-long that took. Pushback means a 429, a 5xx, or a web page from a route that
-has already answered with data. Loading a large group once with DevTools open
-should give the numbers. The stub's `/throttle?after=&count=` mode turns
+long that took. Pushback means a 429, a 5xx, a request with no answer at all
+(which is how a redirect to a sign-in page on another host can look, once the
+browser refuses it), or a web
+page, 401 or 403 from a route that has already answered with data. The same
+log, with every route's answers counted and the first trouble's request
+number, is in Settings under **Requests to Banner**, with a Copy button, so it
+can be read without DevTools. The stub's `/throttle?after=&count=` mode turns
 requests away like this.
+
+What is known so far: a group of 81 loads, and one of 739 ends the session,
+so that Banner wants the user to sign in again; the page sent in place of a
+record is titled "Redirect". Until the limit is found, a group loads only its
+first 100 students (`groupCap` in `60-groups.js`, set in Settings).
 
 ### Meeting times
 

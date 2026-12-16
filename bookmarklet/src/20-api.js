@@ -19,29 +19,39 @@ var base = location.origin + "/" + APP;
  * lies (how many, how fast, how many at once) is not known. So every request
  * to Banner goes through bannerFetch and is counted. The first time Banner
  * pushes back, the browser console says how hard the console had been
- * asking, and when Banner answers with data again, how long that took.
+ * asking, and when Banner answers with data again, how long that took. The
+ * same log, with every route's answers counted, is in Settings, so it can be
+ * read and copied without opening the browser's console.
  *
- * Pushback is a 429, a 5xx, or a web page from a route that has already
- * answered with data. A route still being found can answer with the app
- * shell, and that is a wrong guess, not pushback. Only endpoint families and
+ * Pushback is a 429, a 5xx, no answer at all, or a web page, 401 or 403 from
+ * a route that has already answered with data. A route still being found can
+ * answer with the app shell or a refusal, and that is a wrong guess, not
+ * pushback. Only endpoint families and
  * counts are kept: no addresses, because a photo's carries a UIN. Episodes
  * past the fifth are not reported, so a long outage can't flood the console.
  * The student host's bridge is a separate page with its own requests, and is
  * not counted here. */
 var reqLog = { times: [], fams: [], n: 0, inFlight: 0, peakInFlight: 0,
-               since: null, episodes: 0 };
+               since: null, episodes: 0, byFam: {}, trouble: [], first: null };
 
 function bannerFetch(family, url, opts, wantPage) {
-  var L = reqLog;
-  L.n++;
+  var L = reqLog, n = ++L.n;
   if (L.times.length < 50000) { L.times.push(Date.now()); L.fams.push(family); }
   if (++L.inFlight > L.peakInFlight) L.peakInFlight = L.inFlight;
+  var f = L.byFam[family] || (L.byFam[family] =
+    { asked: 0, data: 0, pages: 0, refused: {}, redirected: 0, lost: 0 });
+  f.asked++;
   return fetch(url, opts).then(function (r) {
     L.inFlight--;
-    noteAnswer(family, r, wantPage);
+    noteAnswer(family, r, wantPage, n);
     return r;
   }, function (e) {
     L.inFlight--;
+    f.lost++;
+    // A redirect to a sign-in page on another host is refused by the browser
+    // before Banner's answer is seen, so a session that ends can look like
+    // this rather than like a page.
+    noteTrouble(family, "no answer: " + (e && e.message || e), n, false);
     throw e;
   });
 }
@@ -51,6 +61,9 @@ function pushback(family, r, wantPage) {
   var html = /text\/html/i.test(r.headers.get("content-type") || "");
   // prefixFor is the routes that have answered with data: see withPrefix.
   if (r.ok && html && !wantPage && prefixFor[family]) return "a web page";
+  // From a route that has answered before, a refusal is the session, not a
+  // wrong guess at the route or the headers.
+  if ((r.status === 401 || r.status === 403) && prefixFor[family]) return "HTTP " + r.status;
   return null;
 }
 
@@ -73,21 +86,73 @@ function rateReport(now) {
     "Busiest 10 s: " + busiest + ". Most at once: " + L.peakInFlight + ".";
 }
 
-function noteAnswer(family, r, wantPage) {
-  var L = reqLog, now = Date.now(), why = pushback(family, r, wantPage);
-  if (why) {
-    if (L.since) { L.since.refused++; return; }
-    L.since = { at: now, n: L.n, refused: 0 };
-    if (++L.episodes <= 5)
-      console.warn("[console] Banner pushed back (" + why + " for " + family + ")" +
-        (r.redirected ? " after a redirect" : "") + " " + rateReport(now));
-  } else if (L.since && r.ok) {
+function noteAnswer(family, r, wantPage, n) {
+  var L = reqLog, f = L.byFam[family], why = pushback(family, r, wantPage);
+  if (r.redirected) f.redirected++;
+  if (!r.ok) f.refused[r.status] = (f.refused[r.status] || 0) + 1;
+  else if (why) f.pages++;
+  else f.data++;
+  if (why) { noteTrouble(family, why, n, r.redirected); return; }
+  if (L.since && r.ok) {
     if (L.episodes <= 5)
-      console.warn("[console] Banner answered with data again " + secs(now - L.since.at) +
+      console.warn("[console] Banner answered with data again " + secs(Date.now() - L.since.at) +
         " later, after " + (L.n - L.since.n) + " more requests, " + L.since.refused +
         " of them also pushed back.");
     L.since = null;
   }
+}
+
+/* Every answer that went wrong is kept (the first two hundred), with the
+ * request it answered, so the log can say whether trouble began at the fiftieth
+ * request or the five hundredth, and how fast they had been going. */
+function noteTrouble(family, why, n, redirected) {
+  var L = reqLog, now = Date.now();
+  var t = { n: n, at: L.times.length ? now - L.times[0] : 0, family: family, why: why,
+            redirected: !!redirected };
+  if (L.trouble.length < 200) L.trouble.push(t);
+  if (!L.first) { L.first = t; t.rate = rateReport(now); }
+  if (L.since) { L.since.refused++; return; }
+  L.since = { at: now, n: L.n, refused: 0 };
+  if (++L.episodes <= 5)
+    console.warn("[console] Banner pushed back (" + why + " for " + family + ")" +
+      (redirected ? " after a redirect" : "") + " " + rateReport(now));
+}
+
+/* The first trouble after request n, for the status line of a view that
+ * began there. */
+function troubleSince(n) {
+  return reqLog.trouble.filter(function (t) { return t.n > n; })[0] || null;
+}
+
+/* The whole log as text, to read in Settings and to paste into a bug report.
+ * Routes and counts only, like the console's lines: no addresses. */
+function requestReport() {
+  var L = reqLog, now = Date.now(), span = L.times.length ? now - L.times[0] : 0;
+  if (!L.n) return "No requests to Banner yet.";
+  var out = [];
+  out.push(L.n + " requests to Banner since this tab opened, over " + secs(span) +
+    ". Most at once: " + L.peakInFlight + ".");
+  if (!L.first) out.push("No trouble: every answer was data, or a refusal while finding a route.");
+  else {
+    out.push("First trouble: " + L.first.why + " for " + L.first.family +
+      (L.first.redirected ? " after a redirect" : "") + ", " + L.first.rate);
+    out.push("Trouble in all: " + L.trouble.length + (L.trouble.length >= 200 ? " or more" : "") +
+      " answers, in " + L.episodes + " stretch" + (L.episodes === 1 ? "" : "es") + "." +
+      (L.since ? " Still going: nothing but trouble since request " + L.since.n + "." : ""));
+    out.push("Trouble by request: " + L.trouble.slice(0, 12).map(function (t) {
+      return "#" + t.n + " " + t.why + " (" + t.family.split("/")[0] + ", " + secs(t.at) + ")";
+    }).join("; ") + (L.trouble.length > 12 ? "; …" : "") + ".");
+  }
+  out.push("By route:");
+  Object.keys(L.byFam).sort().forEach(function (k) {
+    var f = L.byFam[k], bits = [f.asked + " asked", f.data + " data"];
+    if (f.pages) bits.push(f.pages + " pages");
+    Object.keys(f.refused).forEach(function (st) { bits.push("HTTP " + st + " ×" + f.refused[st]); });
+    if (f.redirected) bits.push(f.redirected + " redirected");
+    if (f.lost) bits.push(f.lost + " no answer");
+    out.push("  " + k + ": " + bits.join(", "));
+  });
+  return out.join("\n");
 }
 
 /* Look like Banner's own AJAX. Its recorded requests carry
