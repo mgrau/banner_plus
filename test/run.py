@@ -1665,6 +1665,59 @@ CHECKS = [
       return true;
     """),
 
+    ("a sign-in page in place of a record says so, after asking twice more", r"""
+      await openFall101();
+      // A first record, so the route is known and each ask is one request.
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("John's schedule", () => containing("tr", "PHYS 420", rightPane()).length);
+      await fetch("/page-history");
+      const before = await (await fetch("/history-asks")).json();
+      click($$("img", main())[0].parentNode);                  // Jane
+      await waitFor("the pane to finish", () => !/Loading record/.test(text(rightPane())), 20000);
+      const t = text(rightPane());
+      if (/Unexpected token|not valid JSON/.test(t)) return "the parse error leaked: " + t.slice(0, 300);
+      if (!/Couldn't load registration history: Banner sent a web page instead of data \(\u201cSign In\u201d\)/.test(t))
+        return "no page error shown: " + t.slice(0, 300);
+      const asks = (await (await fetch("/history-asks")).json()) - before;
+      if (asks !== 3) return asks + " requests for one record, not 3";
+      return true;
+    """),
+
+    ("a record that comes back once as a page is asked again and shown", r"""
+      await openFall101();
+      await fetch("/page-history?n=1");
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("John's schedule", () => containing("tr", "PHYS 420", rightPane()).length, 12000);
+      if (/Couldn't load/.test(text(rightPane()))) return "an error is shown: " + text(rightPane()).slice(0, 300);
+      return true;
+    """),
+
+    ("a batch stops asking once Banner keeps sending a sign-in page", r"""
+      await openFall101();
+      const list = S.everyone.slice();
+      if (list.length < 3) return "only " + list.length + " students to try it with";
+      // A first record, so the route is known and each ask is one request.
+      // It stays in the batch, answered from what is already loaded.
+      await hydrate([list[0]], curTerm());
+      if (!list[0].history) return "the first record did not load: " + list[0].historyError;
+      await fetch("/page-history");
+      const before = await (await fetch("/history-asks")).json();
+      await hydrate(list, curTerm());
+      const asks = (await (await fetch("/history-asks")).json()) - before;
+      if (asks !== 3) return asks + " requests for a batch of " + list.length + ", not 3 for the first asked";
+      if (list[0].historyError) return "a loaded record took the error: " + list[0].historyError;
+      if (!/^Banner sent a web page instead of data/.test(list[1].historyError || ""))
+        return "the one asked: " + list[1].historyError;
+      const rest = list.slice(2).map((s) => s.historyError || "")
+        .filter((e) => !/for an earlier student, so this one wasn't asked$/.test(e));
+      if (rest.length) return "the rest: " + rest.join(" | ");
+      // A batch of its own asks again, so a click on a student can recover.
+      await fetch("/page-history?n=0");
+      await hydrate([list[2]], curTerm());
+      if (list[2].historyError || !list[2].history) return "asking again did not recover: " + list[2].historyError;
+      return true;
+    """),
+
     ("a slow record does not land in the pane of the student clicked after it", r"""
       await openFall101();
       await fetch("/slow-history?uin=01234567");
@@ -2840,6 +2893,7 @@ CHECKS = [
 # These checks reach into the console's own scope, which a bookmarklet
 # does not expose. They run with the IIFE opened up; see harness().
 INTERNAL = {"a term is current until a few days after its exams",
+            "a batch stops asking once Banner keeps sending a sign-in page",
             "with Banner answering from the session's student, every record is still the student's own",
             "a name in another form still fits, and a classmate's doesn't",
             "printed photo roster fits and carries a legend",
@@ -2953,6 +3007,8 @@ def run_one(srv, url: str, timeout: int = 45) -> tuple[bool, str]:
     srv.history_down = False
     srv.history_crossed = 0
     srv.history_slow = None
+    srv.history_page = 0
+    srv.history_asks = 0
     srv.grid_crossed = 0
     srv.roster_shuffled = False
     srv.profile_name_only = False

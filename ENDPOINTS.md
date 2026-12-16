@@ -241,6 +241,20 @@ If the class is still missing, the record is shown under a warning rather
 than hidden. Which of the three, if any, was the cause in a real session has
 not been seen.
 
+**A web page in place of a record.** While a very large group (hundreds of
+students) loaded its registrations, the endpoint was seen answering with a
+whole HTML page (`<!DOCTYPE …`) instead of JSON. Because fetch follows a
+redirect without saying so, it may have been a 200, a sign-in page reached
+after the session ended. Which page it was, and whether Banner recovers from
+it without a reload, **has not been seen**. The console now reads every JSON
+answer as text first (`readJSON` in `20-api.js`). A page fails with
+"Banner sent a web page instead of data" and the page's `<title>`, so the
+next report can say which page it was. It asks again twice, after 2 s and
+then 8 s, holding the lane. If the answer is still a page, the console stops
+asking for the rest of that batch (`PAGE_PAUSES` and `askHistory` in
+`30-banner.js`). With `?debug`, the console logs where a redirect ended up.
+The stub's `/page-history` mode answers this way.
+
 ### Meeting times
 
 `sectionDetails/getFacultyMeetingTimes?term=&courseReferenceNumber=` — note **no

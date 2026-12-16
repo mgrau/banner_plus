@@ -594,10 +594,31 @@ function nameFits(answer, s) {
   return last.every(function (t) { return have.indexOf(t) >= 0; });
 }
 
-function askHistory(s, term) {
+/* A web page in place of a record (see readJSON in 20-api.js) is asked for
+ * again, after a pause and then a longer one. The pauses hold the lane, so
+ * nothing else about a student is asked meanwhile: if Banner is struggling,
+ * backing off is the point, and if the session has ended nothing else would
+ * be answered either. Whether Banner ever recovers on its own has not been
+ * seen. If it doesn't, the batch is stopped here, inside the lane, so the
+ * next student in the queue finds it stopped when its turn comes. */
+var PAGE_PAUSES = [2000, 8000];
+
+function askHistory(s, term, batch) {
   // Alone on the lane: see laneRun in 20-api.js.
   return laneRun(true, function () {
-    return postJSON("registrationHistory/fetchRegistrationHistory", { term: term, xyz: s.xyz });
+    if (batch && batch.stopped) throw batch.stopped;
+    var tries = 0;
+    function post() {
+      return postJSON("registrationHistory/fetchRegistrationHistory", { term: term, xyz: s.xyz })
+        .catch(function (e) {
+          if (!e.page) throw e;
+          if (tries < PAGE_PAUSES.length) return pause(PAGE_PAUSES[tries++]).then(post);
+          if (batch) batch.stopped = new Error(e.message +
+            " for an earlier student, so this one wasn't asked");
+          throw e;
+        });
+    }
+    return post();
   }).then(function (j) {
     /* Checked against both the UIN and the name. The check used to read
      * bannerId alone, and skip itself when that was missing, so an answer
@@ -635,7 +656,7 @@ function askHistory(s, term) {
   });
 }
 
-function fetchHistory(s, term) {
+function fetchHistory(s, term, batch) {
   if (s.history) return Promise.resolve(s.history);
   // No handle, no cache: every student without one would share the entry.
   if (s.xyz && historyCache[s.xyz]) {
@@ -644,9 +665,9 @@ function fetchHistory(s, term) {
     return Promise.resolve(s.history);
   }
   s.historyDoubt = null;
-  return askHistory(s, term).catch(function (e) {
+  return askHistory(s, term, batch).catch(function (e) {
     if (!e.wrongStudent) throw e;
-    var again = historyRetries.then(function () { return askHistory(s, term); });
+    var again = historyRetries.then(function () { return askHistory(s, term, batch); });
     historyRetries = again.catch(function () {});
     return again;
   }).catch(function (e) {
@@ -786,11 +807,18 @@ function fetchCourseDetail(termCode, crn) {
  * shared, so the cache means a class of 80 costs a handful of extra calls,
  * not 80. */
 function hydrate(students, term, onProgress) {
+  /* Once Banner has sent a page in place of a record, and sent it again when
+   * asked again, the rest of the batch is not asked: for a group of seven
+   * hundred that would be seven hundred more requests to what is most likely
+   * a sign-in page. Those students are told why, and clicking one asks again,
+   * in a batch of its own. */
+  var batch = { stopped: null };
   return pool(students, CONCURRENCY, function (s) {
-    // A failure leaves the rest of the batch alone, but is kept, so a pane
-    // can say so instead of drawing an empty record.
+    // Any other failure leaves the rest of the batch alone, but is kept, so a
+    // pane can say so instead of drawing an empty record.
     s.historyError = null;
-    return fetchHistory(s, term).catch(function (e) {
+    if (batch.stopped) { s.historyError = batch.stopped.message; return []; }
+    return fetchHistory(s, term, batch).catch(function (e) {
       s.historyError = String(e.message || e).replace(/ \S+\/\S+$/, "");
       return [];
     });
