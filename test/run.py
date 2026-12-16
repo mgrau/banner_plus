@@ -510,6 +510,76 @@ CHECKS = [
       return true;
     """),
 
+    ("a class's grades are shown beside its roster, and come back after a student", r"""
+      await openFall101();
+      const shown = () => rightPane().style.display !== "none" && /Grades in/.test(text(rightPane()));
+      await waitFor("the grade panel", shown);
+      const rows = () => $$("[data-bc-graderow]", rightPane())
+        .map((r) => r.getAttribute("data-bc-graderow") + "=" + r.getAttribute("data-n")).join(" ");
+      // Midterms only, so far: Jane C-, Mary-Jo B+, John none on the class list.
+      if (rows() !== "A=0 B+=1 B=0 C=0 C-=1 D=0 F=0") return "rows: " + rows();
+      const sub = text(rightPane().querySelector("[data-bc-gradesub]"));
+      if (!/^Midterm grades, until there are finals, Fall 2026\. 2 of 3 students with one\.$/.test(sub))
+        return "sub: " + sub;
+      const facts = text(rightPane().querySelector("[data-bc-gradefacts]"));
+      if (facts !== "Average 2.50 on 2 letter grades · DFW 0% (0 of 2)") return "facts: " + facts;
+      if (!/^1 with no grade$/.test(text(rightPane().querySelector("[data-bc-gradenone]"))))
+        return "ungraded: " + text(rightPane().querySelector("[data-bc-gradenone]"));
+
+      // A grade selects who got it.
+      click(rightPane().querySelector('[data-bc-graderow="B+"]'));
+      if (!/^Selected 1 student: B\+ in /.test(status())) return "status: " + status();
+
+      // A student takes the pane, and closing them brings the grades back.
+      click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
+      await waitFor("John's pane", () => byText("div", "John Smith", rightPane()));
+      if (/Grades in/.test(text(rightPane()))) return "the panel is still there under John";
+      click(byText("button", "×", rightPane()));
+      await waitFor("the grade panel again", shown);
+
+      // Its × hides it, and the Grades button brings it back.
+      click(byText("button", "×", rightPane()));
+      await waitFor("the pane to close", () => rightPane().style.display === "none");
+      const gb = () => main().querySelector("[data-bc-gradesbtn]");
+      await waitFor("the Grades button", gb);
+      click(gb());
+      await waitFor("the grade panel from the button", shown);
+      return true;
+    """),
+
+    ("a group named after a course shows how its grades fell, from their records", r"""
+      await openFall101();
+      const cards = $$("img", main()).map((i) => i.parentNode);
+      const tickOf = (c) => Array.from(c.children).filter((n) => n.title === "Select")[0];
+      cards.filter((c) => /Jane A Doe|Mary-Jo/.test(text(c))).forEach((c) => click(tickOf(c)));
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 2 students"))).parentNode;
+      $$("input", card)[0].value = "PHYS 232 last spring";
+      click(byText("button", "Create group", card));
+      click(await waitFor("the group", () => groupRows()[0]));
+      await waitFor("its roster", () => $$("img", main()).length === 2, 9000);
+      await waitFor("the grade panel", () => /Grades in PHYS 232/.test(text(rightPane())), 9000);
+      const rows = $$("[data-bc-graderow]", rightPane())
+        .map((r) => r.getAttribute("data-bc-graderow") + "=" + r.getAttribute("data-n")).join(" ");
+      if (rows !== "A=1 B=0 C=0 D=0 F=0") return "rows: " + rows;
+      const sub = text(rightPane().querySelector("[data-bc-gradesub]"));
+      if (sub !== "Final grades, from the latest time each student took it. 1 of 2 students with one.")
+        return "sub: " + sub;
+      const facts = text(rightPane().querySelector("[data-bc-gradefacts]"));
+      if (facts !== "Average 4.00 on 1 letter grade · DFW 0% (0 of 1)") return "facts: " + facts;
+      return true;
+    """),
+
+    ("a class with no grades has no grade panel", r"""
+      await booted();
+      click(sectionRows().filter((r) => /PHYS 226/.test(text(r)))[0]);
+      await waitFor("roster", () => $$("img", main()).length === 2, 9000);
+      await waitFor("the load to finish", () => /^2 students/.test(status()), 9000);
+      if (rightPane().style.display !== "none") return "the right pane opened: " + text(rightPane()).slice(0, 200);
+      if (main().querySelector("[data-bc-gradesbtn]")) return "a Grades button with no grades";
+      return true;
+    """),
+
     ("a grade sort puts WF between F and W, and a group's class is read off its name", r"""
       await booted();
       const order = ["W", "A", "F", "Pass", "WF", "B+"].map((g) => ({ grade: g }))

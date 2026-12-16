@@ -117,6 +117,37 @@ function courseAttempt(s, course, termCode, inTerm) {
   return best;
 }
 
+/* How a course's grades fell, for the students given. gradeOf is classGrade
+ * or a courseGrade: {grade, final} or null. Final grades if anybody has one,
+ * and then a midterm doesn't count, because half a class with finals and
+ * half with midterms is two distributions, not one. Otherwise, midterms.
+ *
+ * {final, rows: [{grade, bar, students}], graded, ungraded: [s], mean,
+ * meanOf, dfw}. Rows run A+ down to F, then WF and the other withdrawals,
+ * then anything off the scale. A to F are always there, so a grade nobody
+ * got shows as a gap. The mean is over letter grades, on gpaOf's points.
+ * DFW counts D, F and every withdrawal, the usual measure of how many didn't
+ * get through. */
+function gradeDistribution(students, gradeOf) {
+  var got = students.map(function (s) { return { s: s, g: gradeOf(s) }; });
+  var final = got.some(function (x) { return x.g && x.g.final; });
+  var rows = {}, ungraded = [], pts = 0, nPts = 0, dfw = 0;
+  ["A", "B", "C", "D", "F"].forEach(function (g) { rows[g] = { grade: g, bar: g, students: [] }; });
+  got.forEach(function (x) {
+    if (!x.g || !x.g.final !== !final) { ungraded.push(x.s); return; }
+    var g = x.g.grade, bar = gradeBar({ final: g });
+    (rows[g] = rows[g] || { grade: g, bar: bar, students: [] }).students.push(x.s);
+    if (g in POINTS) { pts += POINTS[g]; nPts++; }
+    if (bar === "D" || bar === "F" || bar === "W") dfw++;
+  });
+  var list = Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) {
+    var x = gradeRank({ grade: a.grade }), y = gradeRank({ grade: b.grade });
+    return x === y ? a.grade.localeCompare(b.grade) : y - x;
+  });
+  return { final: final, rows: list, graded: students.length - ungraded.length, ungraded: ungraded,
+           mean: nPts ? pts / nPts : null, meanOf: nPts, dfw: dfw };
+}
+
 function gpaOf(courses) {
   var p = 0, h = 0;
   (courses || []).forEach(function (c) {

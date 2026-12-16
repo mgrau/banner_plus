@@ -10,6 +10,8 @@
 
 function showRight(nodes) {
   right.innerHTML = "";
+  // Whatever asked is not the grade panel, which says so after: see restRight.
+  rightShows = "other";
   setRightOpen(true);
   nodes.forEach(function (n) { right.appendChild(n); });
 }

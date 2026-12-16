@@ -592,6 +592,7 @@ function renderMain() {
     return;
   }
   applyFilters();
+  restRight();
   var filtered = S.students.length < S.everyone.length;
 
   var head = el("div", { style: { display: "flex", alignItems: "center", gap: "8px",
@@ -652,6 +653,8 @@ function renderMain() {
     renderMain();
   };
   if (S.everyone.length) acts.appendChild(fb);
+  var gb = gradesButton();
+  if (gb) acts.appendChild(gb);
 
   var all = withIcon(btn("Select all"), ICONS.selectAll); all.onclick = function () {
     S.students.forEach(function (s) { S.sel[s.key] = true; }); renderMain();
@@ -917,15 +920,8 @@ function tableColumns() {
    * ("PHYS 231", "PHYS 231 Fall 2025") gets the same column, read off each
    * student's registration history: a group is often a class's students
    * gathered by hand, from before the term shown or across its sections. */
-  var gradeOf = null, gradeIn = null, inTerm = null;
-  if (S.source.kind === "section") {
-    gradeOf = classGrade;
-    gradeIn = S.source.label;
-  } else if (S.source.kind === "group" && courseInName(S.source.name)) {
-    gradeIn = courseInName(S.source.name);
-    inTerm = parseTerm(S.source.name);
-    gradeOf = function (s) { return courseGrade(s, gradeIn, term, inTerm); };
-  }
+  var vg = viewGrade();
+  var gradeOf = vg && vg.of, gradeIn = vg && vg.what, inTerm = vg && vg.inTerm;
   if (gradeOf)
     COLS.splice(2, 0, { key: "grade", label: "Grade", history: S.source.kind === "group",
       hint: "Grade in " + gradeIn + (inTerm ? " in " + inTerm.season + " " + inTerm.year : "") +

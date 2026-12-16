@@ -12,7 +12,7 @@
 
 function openScheduling() {
   var group = selectedStudents();
-  var nodes = [paneHeader("Scheduling", function () { setRightOpen(false); })];
+  var nodes = [paneHeader("Scheduling", function () { setRightOpen(false); restRight(); })];
   var info = el("div", { text: "Loading " + group.length + " schedules…",
     style: { color: "#6b7280", fontSize: "12px" } });
   nodes.push(info);
