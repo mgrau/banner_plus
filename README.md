@@ -284,7 +284,7 @@ Two shortcuts open the second tab for you:
   comes up connected, with nothing to switch back to. (One tab at a time,
   because Chrome allows one new tab per click. If Chrome blocks Faculty
   Self-Service anyway, click the bookmark again in the student tab.)
-- **Start in the console.** **Fetch**, under Registrar's GPA, opens the
+- **Start in the console.** **Fetch**, beside GPA in the student pane, opens the
   student's profile in a new tab; click the bookmark there, then switch back.
 
 Either way the second tab needs its own click. A page can open a tab on another
