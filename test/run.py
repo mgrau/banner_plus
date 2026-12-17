@@ -1805,7 +1805,7 @@ CHECKS = [
       const pushed = () => warns.filter((w) => /Banner pushed back/.test(w));
       if (pushed().length) return "pushback reported with none: " + pushed()[0];
 
-      await fetch("/throttle?after=0&count=1");
+      await fetch("/throttle?after=0&count=1&family=registrationHistory");
       click(card(/Jane A Doe/));
       await waitFor("the pushback report", () => pushed().length);
       const w = pushed()[0];
@@ -1910,7 +1910,7 @@ CHECKS = [
         return "no history route: " + log();
       click(containing("button", "×", drawer())[0]);
 
-      await fetch("/throttle?after=0&count=1");
+      await fetch("/throttle?after=0&count=1&family=registrationHistory");
       click(card(/Jane A Doe/));
       // MATH 211 is on Jane's record and not John's, whose pane is still up
       // until hers is drawn; drawn, nothing of hers is still in flight.
@@ -1927,7 +1927,7 @@ CHECKS = [
       click(containing("button", "×", drawer())[0]);
 
       // A view that meets trouble while it loads says so in the status line.
-      await fetch("/throttle?after=0&count=1");
+      await fetch("/throttle?after=0&count=1&family=classList/classListDetail");
       click(sectionRows().filter((r) => /PHYS 101/.test(text(r)))[0]);
       await waitFor("the note", () => / · Banner gave trouble from request \d+ \(a web page\): Settings has the log$/.test(status()),
                     12000);
@@ -3268,6 +3268,7 @@ def run_one(srv, url: str, timeout: int = 45) -> tuple[bool, str]:
     srv.current_student = None
     srv.throttle_after = None
     srv.throttle_count = 0
+    srv.throttle_family = ""
     srv.hits.clear()
     srv.navs.clear()
     profile = Path(tempfile.mkdtemp(prefix="bp-chrome-"))

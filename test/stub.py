@@ -433,12 +433,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.server.current_student = p
             time.sleep(0.03)
 
-    def throttled(self):
+    def throttled(self, fam):
         """In throttle mode, whether this request is one Banner turns away.
         It is answered 200 with a sign-in page, which is what fetch sees once
         it has followed a redirect, and is counted against the budget only
-        when it reaches a real route."""
+        when it reaches a real route. With a family set, only that family's
+        requests count, so a check isn't at the mercy of whichever other
+        request happens to be in flight."""
         if self.server.throttle_after is None:
+            return False
+        if self.server.throttle_family and self.server.throttle_family not in fam:
             return False
         if self.server.throttle_after > 0:
             self.server.throttle_after -= 1
@@ -538,6 +542,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if u.path == "/throttle":
             self.server.throttle_after = int(q.get("after", "0"))
             self.server.throttle_count = int(q.get("count", "1"))
+            self.server.throttle_family = q.get("family", "")
             return self.send_json(True)
         # From here on, a history answer names its student only by name, with
         # no bannerId, as ODU's may.
@@ -595,7 +600,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.server.hits.add(fam)
         if fam is None or not ok:
             return self.not_found()
-        if self.throttled():
+        if self.throttled(fam):
             return
 
         if fam == "searchStudent/getProfileDetails":
@@ -766,7 +771,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         fam, ok = self.route(u.path)
         if fam is None or not ok:
             return self.not_found()
-        if self.throttled():
+        if self.throttled(fam):
             return
 
         if fam == "studentPagesCommonSearch/searchResults":
@@ -851,6 +856,7 @@ def serve(port: int, console_js: str, hub_html: str, verbose: bool = False):
     srv.session_mode = False   # see /session-student
     srv.throttle_after = None  # see /throttle
     srv.throttle_count = 0
+    srv.throttle_family = ""
     srv.current_student = None
     srv.navs = []              # pages loaded into a tab, in order; see /navs
     srv.verbose = verbose
