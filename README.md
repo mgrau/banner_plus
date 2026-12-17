@@ -96,7 +96,11 @@ every term. PHYS 261 matches Banner's PHYS 261N.
 A `major` line limits a pathway to students in those majors, so a department's
 degrees don't judge each other's students: `major Physics | Astrophysics`.
 Names are matched whole, with capitals ignored, and `*` stands for anything:
-`major *phys*` takes in every major with "phys" in its name.
+`major *phys*` takes in every major with "phys" in its name. A `level` line
+does the same by level: `level Undergraduate` leaves graduate students out of a
+bachelor's ladder. The level comes from the class list or curriculum, or else
+from the courses on the student's latest term; a student nothing says anything
+about is kept.
 
 You can keep as many pathways as you like, each under its own name; untick one
 to keep it without its filter, column and report. Nothing about any department

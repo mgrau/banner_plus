@@ -1957,6 +1957,26 @@ CHECKS = [
       return true;
     """),
 
+    ("a pathway can be limited to undergraduates, by whatever says a student's level", r"""
+      const pw = parsePathways("level Undergraduate\nMATH 211\nPHYS 261", "Physics").pathways[0];
+      if (!pw || (pw.levels || []).join() !== "Undergraduate") return "not read: " + JSON.stringify(pw && pw.levels);
+      const rec = (lv) => [{ termCode: "202520", level: "Undergraduate", course: "MATH 211" },
+                           { termCode: "202610", level: lv, course: "PHYS 621" }];
+      const cases = [
+        [{ level: "Graduate" }, false, "a graduate student by curriculum"],
+        [{ level: "GR" }, false, "a level written as a code"],
+        [{ level: "Undergraduate" }, true, "an undergraduate"],
+        [{ history: rec("Graduate") }, false, "a graduate student by the latest term"],
+        [{ history: rec("Undergraduate") }, true, "an undergraduate by the latest term"],
+        [{ history: [] }, true, "a student nothing says anything about"]];
+      for (const [s, want, what] of cases)
+        if (pathwayApplies(pw, s) !== want) return what + ": " + pathwayApplies(pw, s) + " (level " + levelOf(s) + ")";
+      // Without the line, everyone, as before.
+      const all = parsePathways("MATH 211\nPHYS 261", "Physics").pathways[0];
+      if (!pathwayApplies(all, { level: "Graduate" })) return "a pathway with no level left a student out";
+      return true;
+    """),
+
     ("a big view fetches photos as they come into sight", r"""
       PHOTOS.atOnce = 1;
       await openFall101();
@@ -3376,6 +3396,7 @@ CHECKS = [
 INTERNAL = {"a term is current until a few days after its exams",
             "a student with no admit term counts from the first term on their record",
             "a big view fetches photos as they come into sight",
+            "a pathway can be limited to undergraduates, by whatever says a student's level",
             "a click to sort lands even when answers redraw the table between press and release",
             "a group asks for curriculum only in sections you teach, and a refusal is not trouble",
             "a batch stops asking once Banner keeps sending a sign-in page",
@@ -3453,7 +3474,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace, levelOf };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -3560,7 +3581,7 @@ def main() -> int:
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
                           "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
                           "semestersHere, yearHere, "
-                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace} = window.__bp;\n") + script
+                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace, levelOf} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

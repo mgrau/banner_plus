@@ -417,7 +417,8 @@ def class_grade(pidm: str, crn: str, field: str):
 
 def as_sent(courses: list) -> list:
     """A record as Banner sends it: NOACCESS for a grade not given yet."""
-    return [dict(c, finalGrade=c.get("finalGrade") or "NOACCESS",
+    return [dict(c, level=c.get("level") or "Undergraduate",
+                 finalGrade=c.get("finalGrade") or "NOACCESS",
                  midtermGrade=c.get("midtermGrade") or "NOACCESS") for c in courses]
 
 
@@ -674,6 +675,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 detail.append(d)
                 summary.append({"bannerId": s["uin"], "studentName": s["name"],
                                 "studentPidm": p, "classDescription": s["standing"],
+                                "levelDescription": "Undergraduate",
                                 "confidentialIndicator": s["confidential"],
                                 "emailAddress": s["email"],
                                 # The grades in this class, as the student's

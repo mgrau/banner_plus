@@ -203,9 +203,12 @@ function pathwayReportDoc(students, list, termCode, termLabel, title) {
       return '<span><b style="color:' + (tone ? tone.ink : "#41556f") + '">' + n[v] + "</b> " + esc(v) + "</span>";
     }).join("");
     var others = students.length - mine.length;
-    var scope = pw.majors && pw.majors.length ? '<span style="color:#5b6675">' +
-      esc(pw.majors.join(" or ")) + " majors" +
-      (others ? "; " + others + " in other majors left out" : "") + "</span>" : "";
+    // Who the pathway is for, and how many of those shown it leaves out.
+    var who = (pw.levels && pw.levels.length ? pw.levels.join(" or ").toLowerCase() + " " : "") +
+      (pw.majors && pw.majors.length ? pw.majors.join(" or ") + " majors" : pw.levels && pw.levels.length ? "students" : "");
+    var scope = who ? '<span style="color:#5b6675">' + esc(who) +
+      (others ? "; " + others + (pw.levels && pw.levels.length ? " others" : " in other majors") +
+                " left out" : "") + "</span>" : "";
     body += "<h2>" + esc(pw.name) + '</h2><div class="counts">' + counts + scope + "</div>";
 
     var groups = {};
