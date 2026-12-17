@@ -107,10 +107,13 @@ function setStudents(list, label, source, emptyMessage) {
   if (needCur.length) {
     // Contact card first: it needs only a bannerId, so it answers for a
     // student who is in none of your sections. Curriculum adds college and
-    // admit term on top, but only where a CRN exists to ask with.
+    // admit term on top, but only for a student in a section you teach: for
+    // anyone else's section it answers 403, and a group of four hundred
+    // asked it 445 times for one answer.
     pool(needCur, CONCURRENCY, function (s) {
-      return fetchContactCard(s, s.term || curTerm()).then(function () {
-        if (s.crn && !s.admit) return fetchCurriculum(s, s.term || curTerm());
+      var term = s.term || curTerm();
+      return fetchContactCard(s, term).then(function () {
+        if (s.crn && !s.admit && youTeach(term, s.crn)) return fetchCurriculum(s, term);
       });
     }).then(function () { renderMain(); });
   }
@@ -138,6 +141,13 @@ function setStudents(list, label, source, emptyMessage) {
       if (note) msg += " · " + note;
       idle(msg + troubleNote());
     });
+}
+
+/* Whether a section is one of yours, from the classes the sidebar loaded. */
+function youTeach(term, crn) {
+  return S.allSections.some(function (x) {
+    return String(x.crn) === String(crn) && String(x.term || S.term) === String(term);
+  });
 }
 
 /* What is on screen, as a list of the sidebar rows it came from. A view is
@@ -319,10 +329,13 @@ function groupStudents(grp, onProg) {
       return hydrate(list, curTerm(), onProg && function (d, t) {
         prog("Loading records… " + d + "/" + t, d, t);
       }).then(function () {
+        // One of your sections if they are in one, since that is the CRN
+        // the curriculum call will answer for.
         list.forEach(function (s) {
-          var c = (s.history || []).filter(function (x) {
+          var now = (s.history || []).filter(function (x) {
             return x.termCode === curTerm() && x.crn;
-          })[0];
+          });
+          var c = now.filter(function (x) { return youTeach(x.termCode, x.crn); })[0] || now[0];
           if (c) s.crn = c.crn;
         });
         if (DEBUG) console.log("[console] group: " + list.filter(function (s) {

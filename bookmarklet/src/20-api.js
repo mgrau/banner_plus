@@ -23,10 +23,9 @@ var base = location.origin + "/" + APP;
  * same log, with every route's answers counted, is in Settings, so it can be
  * read and copied without opening the browser's console.
  *
- * Pushback is a 429, a 5xx, no answer at all, or a web page, 401 or 403 from
- * a route that has already answered with data. A route still being found can
- * answer with the app shell or a refusal, and that is a wrong guess, not
- * pushback. Only endpoint families and
+ * Pushback is a 429, a 5xx, no answer at all, or a web page from a route that
+ * has already answered with data. A route still being found can answer with
+ * the app shell, and that is a wrong guess, not pushback. Only endpoint families and
  * counts are kept: no addresses, because a photo's carries a UIN. Episodes
  * past the fifth are not reported, so a long outage can't flood the console.
  * The student host's bridge is a separate page with its own requests, and is
@@ -61,9 +60,10 @@ function pushback(family, r, wantPage) {
   var html = /text\/html/i.test(r.headers.get("content-type") || "");
   // prefixFor is the routes that have answered with data: see withPrefix.
   if (r.ok && html && !wantPage && prefixFor[family]) return "a web page";
-  // From a route that has answered before, a refusal is the session, not a
-  // wrong guess at the route or the headers.
-  if ((r.status === 401 || r.status === 403) && prefixFor[family]) return "HTTP " + r.status;
+  // Not a 401 or 403, even from a route that has answered before: Banner
+  // refuses some routes student by student (curriculum, for a student in
+  // none of your sections), and that is the answer, not pushback. They are
+  // still counted, by route, in the log.
   return null;
 }
 
