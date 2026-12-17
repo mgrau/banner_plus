@@ -397,11 +397,12 @@ function iconButton(paths, label, title) {
  * name to is not much use, and it carries the confidential flag.
  *
  * A column can also start hidden. Semesters does: Year says what most people
- * ask, and Semesters is a tick away in Columns. So the stored value is a
+ * ask, and Semesters is a tick away in Columns. GPA does too, because showing
+ * it loads every student's registrations. So the stored value is a
  * choice either way (true hidden, false shown), and a column with no choice
  * stored takes its default. */
 var COLHIDE_KEY = "banner_console_colhide";
-var COLHIDE_DEFAULT = { semesters: true };
+var COLHIDE_DEFAULT = { semesters: true, gpa: true };
 var colHidden = {};
 try { colHidden = JSON.parse(localStorage.getItem(COLHIDE_KEY)) || {}; } catch (e) { colHidden = {}; }
 function saveColHidden() {
@@ -912,6 +913,30 @@ function tableColumns() {
         var y = yearHere(semestersHere(s.admit, term));
         return y ? String(y) : "";
       } },
+    /* The registrar's figure where the student host has given it (a student
+     * opened with a tab connected there), and otherwise the one the letter
+     * grades on the record add up to, marked ≈ because it can't see repeats,
+     * grade forgiveness or transfer credit. It needs registrations, so a
+     * table showing it asks for them, as a pathway column does. */
+    { key: "gpa", label: "GPA", history: true,
+      hint: "The registrar's GPA where it has been fetched; otherwise ≈, from the letter grades " +
+            "on the record, which can't see repeats, grade forgiveness or transfer credit",
+      get: function (s) {
+        var g = gpaFor(s);
+        if (g) return (g.official ? "" : "≈") + g.gpa.toFixed(2);
+        return s.history ? "" : s.historyError ? NO_RECORD : filterLoading ? "…" : "";
+      },
+      paint: function (s, td) {
+        var g = gpaFor(s);
+        if (!g || g.official) return;
+        td.style.color = "#6b7280";
+        td.title = "Approximate: from the letter grades on the record";
+      },
+      cmp: function (a, b) {
+        var x = gpaFor(a), y = gpaFor(b);
+        if (!x || !y) return (x ? -1 : 0) + (y ? 1 : 0) || byName(a, b);
+        return x.gpa === y.gpa ? byName(a, b) : x.gpa > y.gpa ? -1 : 1;
+      } },
     { key: "email", label: "Email", get: function (s) { return s.email || ""; } }
   ];
   /* A class's own roster: each student's grade in it, beside the UIN. Only
@@ -992,6 +1017,14 @@ function tableColumns() {
       } });
   });
   return orderColumns(COLS);
+}
+
+/* A student's GPA for the table: { gpa, official }, or null with nothing to go on. */
+function gpaFor(s) {
+  var r = registrarGPA(s);
+  if (r !== null) return { gpa: r, official: true };
+  var a = s.history ? gpaOf(s.history) : null;
+  return a ? { gpa: a.gpa, official: false } : null;
 }
 
 function studentTable() {
