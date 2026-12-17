@@ -220,6 +220,15 @@ how fast, and when Banner first turned one away. It names routes and counts,
 never students. **Copy** puts it on the clipboard for a bug report, and a view
 that met trouble while it loaded says so in the status line.
 
+A group is on screen at once, from its UINs and the names it remembers, and
+fills in as Banner answers: names, then registrations, majors and photos.
+Everything fetched for a student is kept until the tab is closed, so opening
+the group again, or a bigger slice of it, asks Banner nothing new. In a view
+of more than 60 students, photos load as they scroll into sight. Year and
+Semesters count from the admit term, which Banner gives only for students in
+your sections; for anyone else they count from the first term on the
+student's registration record, and say so in the cell's tooltip.
+
 **Printable sheets**: a photo roster (the printer icon) with names, UINs and colour-coded majors —
 five faces across by default, on a slider in settings, because how big a face
 has to be to be recognised is a judgement about your room — and a free-time

@@ -1895,6 +1895,63 @@ CHECKS = [
       return true;
     """),
 
+    ("a group asks Banner nothing it has already answered this session", r"""
+      await openFall101();
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
+      const cards = $$("img", main()).map((i) => i.parentNode);
+      const tickOf = (c) => Array.from(c.children).filter((n) => n.title === "Select")[0];
+      cards.forEach((c) => click(tickOf(c)));
+      const make = async (name) => {
+        click(containing("button", "New group", side())[0]);
+        const card = (await waitFor("the editor", () => byText("div", "New group from 3 students"))).parentNode;
+        $$("input", card)[0].value = name;
+        click(byText("button", "Create group", card));
+        await waitFor(name + " loaded", () => /^3 students/.test(status()) &&
+          groupRows().some((r) => highlighted(r) && r.textContent.indexOf(name) >= 0), 12000);
+      };
+      await make("first");
+      const counts = async () => {
+        click(containing("button", "⚙")[0]);
+        await waitFor("the drawer", () => drawer().style.visibility === "visible");
+        const log = text(drawer().querySelector("[data-bc-reqlog]"));
+        click(containing("button", "×", drawer())[0]);
+        const n = (route) => { const m = new RegExp(route + ": (\\d+) asked").exec(log); return m ? +m[1] : 0; };
+        return ["studentPagesCommonSearch/searchResults", "registrationHistory/fetchRegistrationHistory",
+                "studentContactCardPicture/picture", "studentContactCard/retrieveData"].map(n);
+      };
+      const before = await counts();
+      if (!before[0]) return "the first group made no searches";
+      // The same students again, in a second group, ask nothing new.
+      $$("img", main()).map((i) => i.parentNode).forEach((c) => click(tickOf(c)));
+      await make("second");
+      const after = await counts();
+      if (after.join() !== before.join()) return "asked again: " + before.join() + " then " + after.join();
+      return true;
+    """),
+
+    ("a student with no admit term counts from the first term on their record", r"""
+      if (startTerm({ admit: "Spring 2025", history: [{ termCode: "202410" }] }) !== "Spring 2025")
+        return "an admit term was overridden";
+      const first = startTerm({ admit: "", history: [{ termCode: "202520" }, { termCode: "202430" },
+                                                     { termCode: "202410" }, { termCode: "garbage" }] });
+      if (first !== "Fall 2024") return "first term: " + first;
+      if (startTerm({ admit: "", history: null }) !== "") return "something from nothing";
+      return true;
+    """),
+
+    ("a big view fetches photos as they come into sight", r"""
+      PHOTOS.atOnce = 1;
+      await openFall101();
+      // Three students is a big view now: no photo count in the status line,
+      // and the three on screen still get their photos.
+      await waitFor("the status", () => /^3 students/.test(status()), 9000);
+      if (/photos/.test(status())) return "status: " + status();
+      await waitFor("the photos on screen", () =>
+        $$("img", main()).filter((i) => /^data:image\/png/.test(i.src)).length === 2, 9000);
+      PHOTOS.atOnce = 60;
+      return true;
+    """),
+
     ("Settings keeps a log of requests to Banner, and a view says when Banner gave trouble", r"""
       await openFall101();
       // As in the check above: no photo left in flight to meet the pushback.
@@ -3232,6 +3289,8 @@ CHECKS = [
 # These checks reach into the console's own scope, which a bookmarklet
 # does not expose. They run with the IIFE opened up; see harness().
 INTERNAL = {"a term is current until a few days after its exams",
+            "a student with no admit term counts from the first term on their record",
+            "a big view fetches photos as they come into sight",
             "a group asks for curriculum only in sections you teach, and a refusal is not trouble",
             "a batch stops asking once Banner keeps sending a sign-in page",
             "with Banner answering from the session's student, every record is still the student's own",
@@ -3308,7 +3367,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -3414,7 +3473,7 @@ def main() -> int:
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
                           "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
                           "semestersHere, yearHere, "
-                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum} = window.__bp;\n") + script
+                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

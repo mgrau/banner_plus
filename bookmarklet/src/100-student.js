@@ -407,7 +407,7 @@ function focusStudent(s) {
   var facts = el("div", { "data-bc-facts": "1", style: { fontSize: "12px", lineHeight: "1.5",
     minWidth: "0", flex: "1 1 auto", display: "grid", columnGap: "14px", rowGap: "1px",
     gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", alignContent: "start" } });
-  var here = semestersHere(s.admit, curTerm());
+  var here = semestersHere(startTerm(s), curTerm());
   [["UIN", s.uin], ["Standing", s.standing], ["GPA"],
    ["Major", (s.majors || []).join(" / ")], ["College", s.college],
    ["Admitted", s.admit],

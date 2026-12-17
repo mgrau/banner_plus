@@ -131,8 +131,10 @@ function applyFilters() {
 function loadFilterHistories() {
   // Asked once each: the table asks on every draw, and a student whose
   // answer came back with neither a history nor an error must not loop it.
+  // A group's students are fillIn's to load: until the search has found
+  // them there is no handle to ask with.
   var need = S.everyone.filter(function (s) {
-    return !s.history && !s.historyError && !s.historyAsked;
+    return !s.history && !s.historyError && !s.historyAsked && !s.fromGroup;
   });
   if (!need.length || filterLoading) return;
   need.forEach(function (s) { s.historyAsked = true; });
@@ -840,6 +842,7 @@ function renderMain() {
       width: "100%", aspectRatio: "1/1", objectFit: "cover", borderRadius: "5px", display: "block",
       background: "#eee" } });
     s._img = img;
+    watchPhoto(img, s);
     s._node = card;
     makeDragHandle(card, s);
     // On the photograph rather than the card: a tooltip on every card is a
@@ -989,9 +992,16 @@ function byAdmit(a, b) {
  * ones, and the Columns menu lists them all. */
 // Fewest terms here first, and whoever has no admit term on record last.
 function byHere(a, b) {
-  var x = semestersHere(a.admit, curTerm()), y = semestersHere(b.admit, curTerm());
+  var x = semestersHere(startTerm(a), curTerm()), y = semestersHere(startTerm(b), curTerm());
   if (x == null || y == null) return (x == null ? 1 : 0) - (y == null ? 1 : 0);
   return x - y;
+}
+
+// Counted from the first term on the record, not an admit term: see startTerm.
+function notAdmitted(s, td) {
+  if (s.admit || !td.textContent) return;
+  td.title = "From the first term on their registration record: Banner gives an admit " +
+    "term only for students in your sections";
 }
 
 function tableColumns() {
@@ -1008,15 +1018,17 @@ function tableColumns() {
     { key: "semesters", label: "Semesters", cmp: byHere,
       hint: "Terms here before " + curLabel() + ", from the admit term, summers counted",
       get: function (s) {
-        var n = semestersHere(s.admit, term);
+        var n = semestersHere(startTerm(s), term);
         return n == null ? "" : String(n);
-      } },
+      },
+      paint: notAdmitted },
     { key: "year", label: "Year", cmp: byHere,
       hint: "Year here in " + curLabel() + ": under 3 terms is year 1, under 6 is year 2",
       get: function (s) {
-        var y = yearHere(semestersHere(s.admit, term));
+        var y = yearHere(semestersHere(startTerm(s), term));
         return y ? String(y) : "";
-      } },
+      },
+      paint: notAdmitted },
     /* The registrar's figure, from the student host, which the table asks
      * for by itself while this column is shown (see hostFetchRun). Not the
      * estimate the pane works out from the letter grades: a column of those
@@ -1329,6 +1341,7 @@ function studentTable() {
     var im = el("img", { src: s.photo || SILHOUETTE, style: { width: "26px", height: "26px",
       objectFit: "cover", borderRadius: "4px", display: "block" } });
     s._img = im;
+    watchPhoto(im, s);
     makeDragHandle(im, s);
     // Keeps the row's range-select from starting on the thumbnail.
     im.addEventListener("mousedown", function (ev) { ev.stopPropagation(); });

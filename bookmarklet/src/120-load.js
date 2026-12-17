@@ -76,6 +76,20 @@ function exportClassList() {
     " to " + name;
 }
 
+/* A view's students on screen at once, then everything else as it comes.
+ *
+ * A class's roster arrives complete. A group's students arrive as their UINs
+ * and the names the group remembers, and fillIn looks them up, loads their
+ * records and redraws as answers land, so a group of hundreds is on screen
+ * in a moment rather than after its last request.
+ *
+ * Photos: a view up to PHOTOS.atOnce students fetches them all, as before.
+ * A bigger one fetches only those scrolled into sight (watchPhoto), since a
+ * photo is a request and a table of hundreds shows twenty at a time. Every
+ * fetch is skipped for a student who already has the answer from earlier in
+ * the session. */
+var PHOTOS = { atOnce: 60 };   // an object, so a check can lower it
+
 function setStudents(list, label, source, emptyMessage) {
   photoDiag = { tried: 0, ok: 0, noId: 0, lastURL: null, lastStatus: null, lastType: null };
   S.everyone = S.students = list; S.sel = {}; S.focus = null; S.source = source;
@@ -84,9 +98,11 @@ function setStudents(list, label, source, emptyMessage) {
   S.filter = {}; filterOpen = null; filterShown = false; filterQuery = {};
   selAnchor = null;
   S.source.label = label;
+  dropPhotoQueue();
+  photoLazy = list.length > PHOTOS.atOnce;
   setRightOpen(false);
   renderSide(); renderMain();
-  var note = takeCarry(list);
+  var note = takeCarry(list), mine = viewSeq;
 
   /* Nobody to fetch anything for. Said here rather than by the caller: the
    * photo pass below ends in idle("0 students"), which would land after the
@@ -96,51 +112,191 @@ function setStudents(list, label, source, emptyMessage) {
     return;
   }
 
-  // Students are in hand; photos are the long tail, so they own most of the bar.
-  taskPhase("Photos… 0/" + list.length, 0.15, 1);
-  // Photos stream in; the grid is usable before they land. Students who
-  // arrived without curriculum — anyone from a pasted group — get it here,
-  // now that their registration has supplied a CRN to ask with.
-  var needCur = list.filter(function (s) {
-    return !s.majors || !s.majors.length || s.majors[0] === "—";
+  /* Contact card for anyone without a major: it needs only a bannerId, so it
+   * answers for a student in none of your sections, which a group's mostly
+   * are. Curriculum adds college and admit term, but only for a student in a
+   * section you teach: for anyone else's it answers 403. A group's students
+   * have no CRN until their records are in, so fillIn asks for theirs. */
+  var needCard = list.filter(function (s) {
+    return (!s.majors || !s.majors.length || s.majors[0] === "—") && !s.cardTried;
   });
-  if (needCur.length) {
-    // Contact card first: it needs only a bannerId, so it answers for a
-    // student who is in none of your sections. Curriculum adds college and
-    // admit term on top, but only for a student in a section you teach: for
-    // anyone else's section it answers 403, and a group of four hundred
-    // asked it 445 times for one answer.
-    pool(needCur, CONCURRENCY, function (s) {
-      var term = s.term || curTerm();
-      return fetchContactCard(s, term).then(function () {
-        if (s.crn && !s.admit && youTeach(term, s.crn)) return fetchCurriculum(s, term);
+  var cards = pool(needCard, CONCURRENCY, function (s) {
+    var term = s.term || curTerm();
+    s.cardTried = true;
+    return fetchContactCard(s, term).then(function () {
+      if (s.crn && !s.admit && youTeach(term, s.crn)) return fetchCurriculum(s, term);
+    });
+  }).then(function () { if (mine === viewSeq) redrawKeepingPlace(); });
+
+  var filling = list.some(function (s) { return s.fromGroup && (s.found === null || !s.history); })
+    ? fillIn(list, mine, groupsIn(source)) : Promise.resolve(0);
+
+  var photos;
+  if (photoLazy) photos = Promise.resolve();
+  else {
+    var needPhoto = list.filter(function (s) { return !s.photo && !s.photoTried; });
+    if (!filling.busy) taskPhase("Photos… 0/" + needPhoto.length, 0.15, 1);
+    photos = pool(needPhoto, CONCURRENCY, function (s) {
+      s.photoTried = true;
+      return fetchPhoto(s).then(function (uri) {
+        s.photo = uri;
+        if (uri && s._img) s._img.src = uri;
       });
-    }).then(function () { renderMain(); });
+    }, function (d, t) { if (!filling.busy) prog("Photos… " + d + "/" + t, d, t); });
   }
 
-  pool(list, CONCURRENCY, function (s) {
-    return fetchPhoto(s).then(function (uri) {
-      s.photo = uri;
-      if (uri && s._img) s._img.src = uri;
+  Promise.all([photos, filling, cards]).then(function (r) {
+    if (mine !== viewSeq) return;
+    var lost = r[1] || 0;
+    var msg = S.everyone.length + " students";
+    if (source.overlap) msg += " · " + source.overlap + " in more than one";
+    if (source.skipped) msg += " · " + source.skipped + " more past the group limit in Settings";
+    if (lost) msg += " · " + lost + " not found in Banner";
+    if (photoDiag.tried && !photoDiag.ok) {
+      msg += " · no photos (HTTP " + photoDiag.lastStatus + ", " +
+             (photoDiag.lastType || "no content-type") + ")";
+      console.warn("[console] photos failed. Last URL:", photoDiag.lastURL,
+                   "status", photoDiag.lastStatus, "type", photoDiag.lastType);
+    } else if (!photoLazy && photoDiag.ok < photoDiag.tried) {
+      msg += " · " + photoDiag.ok + "/" + photoDiag.tried + " photos";
+    }
+    if (photoDiag.noId)
+      msg += " · " + photoDiag.noId + " with no ID";
+    if (note) msg += " · " + note;
+    idle(msg + troubleNote());
+  });
+}
+
+/* Photos for a big view, as they scroll into sight. Three at a time, and a
+ * new view drops whatever the last one still had waiting. */
+var photoLazy = false, photoSeen = null, photoWaiting = [], photoBusy = 0;
+
+function watchPhoto(img, s) {
+  if (!photoLazy || s.photo || s.photoTried || !s.uin || !window.IntersectionObserver) return;
+  if (!photoSeen) photoSeen = new IntersectionObserver(function (seen) {
+    seen.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      photoSeen.unobserve(e.target);
+      queuePhoto(e.target.bpStudent);
     });
-  }, function (d, t) { prog("Photos… " + d + "/" + t, d, t); })
-    .then(function () {
-      var msg = list.length + " students";
-      if (source.overlap) msg += " · " + source.overlap + " in more than one";
-      if (source.skipped) msg += " · " + source.skipped + " more past the group limit in Settings";
-      if (photoDiag.tried && !photoDiag.ok) {
-        msg += " · no photos (HTTP " + photoDiag.lastStatus + ", " +
-               (photoDiag.lastType || "no content-type") + ")";
-        console.warn("[console] photos failed. Last URL:", photoDiag.lastURL,
-                     "status", photoDiag.lastStatus, "type", photoDiag.lastType);
-      } else if (photoDiag.ok < photoDiag.tried) {
-        msg += " · " + photoDiag.ok + "/" + photoDiag.tried + " photos";
-      }
-      if (photoDiag.noId)
-        msg += " · " + photoDiag.noId + " with no ID";
-      if (note) msg += " · " + note;
-      idle(msg + troubleNote());
+  });
+  img.bpStudent = s;
+  photoSeen.observe(img);
+}
+
+function queuePhoto(s) {
+  if (!s || s.photo || s.photoTried) return;
+  s.photoTried = true;
+  photoWaiting.push(s);
+  pumpPhotos();
+}
+
+function pumpPhotos() {
+  while (photoBusy < 3 && photoWaiting.length) fetchOnePhoto(photoWaiting.shift());
+}
+
+function fetchOnePhoto(s) {
+  photoBusy++;
+  fetchPhoto(s).then(function (uri) {
+    s.photo = uri;
+    if (uri && s._img) s._img.src = uri;
+  }).then(function () { photoBusy--; pumpPhotos(); });
+}
+
+function dropPhotoQueue() {
+  // Not fetched, so not tried: the next view that shows them asks.
+  photoWaiting.forEach(function (s) { s.photoTried = false; });
+  photoWaiting = [];
+  if (photoSeen) photoSeen.disconnect();
+}
+
+/* Redrawn at most every half second while answers land, so a big group
+ * fills in as it goes without being drawn a thousand times. */
+var drawSoonTimer = null;
+function drawSoon(mine) {
+  if (drawSoonTimer) return;
+  drawSoonTimer = setTimeout(function () {
+    drawSoonTimer = null;
+    if (mine === viewSeq) redrawKeepingPlace();
+  }, 500);
+}
+
+// The groups a view was built from, to remember names they learn.
+function groupsIn(source) {
+  var names = source.kind === "group" ? [source.name]
+    : source.kind === "multi" ? source.parts.filter(function (p) { return p.kind === "group"; })
+        .map(function (p) { return p.name; })
+    : [];
+  return S.groups.filter(function (g) { return names.indexOf(g.name) >= 0; });
+}
+
+/* A group's students, filled in: the search that finds each one (and gives
+ * the handle their record is asked with), then their records, then, for
+ * anyone in a section you teach, their curriculum. Whoever the search
+ * doesn't find is taken out of the view. Resolves to how many that was.
+ * busy says it is under way, so the photo pass leaves the status line to it. */
+function fillIn(list, mine, groups) {
+  var mates = list.filter(function (s) { return s.fromGroup; });
+  var ask = mates.filter(function (s) { return s.found === null; });
+  var p = (ask.length
+    ? (taskPhase("Looking up " + ask.length + " students… 0/" + ask.length, 0, 0.4),
+       pool(ask, CONCURRENCY, findStudent, function (d, t) {
+         if (mine === viewSeq) { prog("Looking up students… " + d + "/" + t, d, t); drawSoon(mine); }
+       }))
+    : Promise.resolve()
+  ).then(function () {
+    if (mine !== viewSeq) return 0;
+    rememberNames(groups, mates);
+    var lost = mates.filter(function (s) { return s.found === false; });
+    if (lost.length) {
+      var gone = {};
+      lost.forEach(function (s) { gone[s.key] = 1; delete S.sel[s.key]; });
+      S.everyone = S.everyone.filter(function (s) { return !gone[s.key]; });
+      S.students = S.students.filter(function (s) { return !gone[s.key]; });
+    }
+    redrawKeepingPlace();
+    var found = mates.filter(function (s) { return s.found; });
+    var need = found.filter(function (s) { return !s.history; });
+    if (need.length) taskPhase("Loading records… 0/" + need.length, 0.4, 0.9);
+    return hydrate(need, curTerm(), function (d, t) {
+      if (mine === viewSeq) { prog("Loading records… " + d + "/" + t, d, t); drawSoon(mine); }
+    }).then(function () {
+      if (mine !== viewSeq) return lost.length;
+      // One of your sections if they are in one, since that is the CRN
+      // the curriculum call will answer for.
+      found.forEach(function (s) {
+        var now = (s.history || []).filter(function (x) {
+          return x.termCode === curTerm() && x.crn;
+        });
+        var c = now.filter(function (x) { return youTeach(x.termCode, x.crn); })[0] || now[0];
+        if (c) s.crn = c.crn;
+      });
+      var cur = found.filter(function (s) {
+        return s.crn && !s.admit && !s.curTried && youTeach(curTerm(), s.crn);
+      });
+      return pool(cur, CONCURRENCY, function (s) {
+        s.curTried = true;
+        return fetchCurriculum(s, curTerm());
+      }).then(function () {
+        if (mine === viewSeq) redrawKeepingPlace();
+        return lost.length;
+      });
     });
+  });
+  p.busy = true;
+  return p;
+}
+
+// Remember the names just learned, so editing a group shows people, not numbers.
+function rememberNames(groups, mates) {
+  var byUin = {}, changed = false;
+  mates.forEach(function (x) { if (x.found && x.uin) byUin[x.uin] = x.name; });
+  groups.forEach(function (g) {
+    (g.students || []).forEach(function (m) {
+      if (byUin[m.uin] && m.name !== byUin[m.uin]) { m.name = byUin[m.uin]; changed = true; }
+    });
+  });
+  if (changed) saveGroups(S.groups);
 }
 
 /* Whether a section is one of yours, from the classes the sidebar loaded. */
@@ -294,74 +450,34 @@ function groupTerm() {
   }
 }
 
-/* A group's UINs, turned into students. Quiet when onProg is absent, which is
- * how a group loads as one part of a larger view: the view owns the bar. */
-function groupStudents(grp, onProg) {
-  var all = groupUins(grp), cap = groupCap();
-  var uinList = cap && all.length > cap ? all.slice(0, cap) : all;
-  if (!uinList.length) return Promise.resolve([]);
-  if (onProg) {
-    taskBegin("Resolving " + uinList.length + " UIN" + (uinList.length === 1 ? "" : "s") + "…");
-    // Resolving UINs is the first half of building a group; photos follow.
-    taskPhase(null, 0, 0.5);
-  }
-  return pool(uinList, CONCURRENCY, function (u) {
-    return lookupByUIN(u, curTerm()).catch(function (e) {
-      console.warn("[console] " + u + ": " + e.message);
-      return null;
-    });
-  }, onProg && function (d, t) { prog("Resolving… " + d + "/" + t, d, t); })
-    .then(function (r) {
-      var list = r.filter(Boolean);
-      if (!list.length) return list;
-      // Remember the names we just learned, so editing shows people not numbers.
-      var byUin = {};
-      list.forEach(function (x) { if (x.uin) byUin[x.uin] = x.name; });
-      var changed = false;
-      (grp.students || []).forEach(function (m) {
-        if (byUin[m.uin] && m.name !== byUin[m.uin]) { m.name = byUin[m.uin]; changed = true; }
-      });
-      if (changed) saveGroups(S.groups);
-      // A search result has no CRN, and both the photo and the curriculum call
-      // need one. Their own registration supplies it, so fetch history first
-      // — which the schedule and scheduling views want anyway.
-      if (onProg) taskPhase("Loading records… 0/" + list.length, 0.35, 0.6);
-      return hydrate(list, curTerm(), onProg && function (d, t) {
-        prog("Loading records… " + d + "/" + t, d, t);
-      }).then(function () {
-        // One of your sections if they are in one, since that is the CRN
-        // the curriculum call will answer for.
-        list.forEach(function (s) {
-          var now = (s.history || []).filter(function (x) {
-            return x.termCode === curTerm() && x.crn;
-          });
-          var c = now.filter(function (x) { return youTeach(x.termCode, x.crn); })[0] || now[0];
-          if (c) s.crn = c.crn;
-        });
-        if (DEBUG) console.log("[console] group: " + list.filter(function (s) {
-          return s.crn; }).length + "/" + list.length + " have a CRN this term");
-        // Carried on the list, so a view of several parts can add them up.
-        list.skipped = all.length - uinList.length;
-        return list;
-      });
-    });
+/* A group's UINs as students, at once: each one met earlier in the session
+ * with all that was fetched for them, the rest as their UIN and the name the
+ * group remembers, which setStudents has fillIn complete. Up to the group
+ * limit in Settings, and the list says how many it left out. */
+function groupStudents(grp) {
+  var all = groupUins(grp), cap = groupCap(), term = curTerm();
+  var uins = cap && all.length > cap ? all.slice(0, cap) : all;
+  var names = {};
+  (grp.students || []).forEach(function (m) { names[m.uin] = m.name; });
+  var list = uins.map(function (u) { return groupStudent(u, term, names[u]); });
+  list.skipped = all.length - uins.length;
+  return list;
 }
 
 function openGroup(grp) {
   groupTerm();
-  var part = groupPart(grp), mine = newView();
+  var part = groupPart(grp);
+  newView();
   if (!groupUins(grp).length) {
     // Select it anyway: an empty group still needs to be the highlighted drop
     // target, or there is nowhere to drag the first student to.
     setStudents([], grp.name, part, grp.name + " is empty");
     return;
   }
-  groupStudents(grp, true).then(function (list) {
-    if (mine !== viewSeq) return;
-    if (!list.length) { idle("No students resolved." + troubleNote()); return; }
-    part.skipped = list.skipped;
-    setStudents(list, grp.name, part);
-  });
+  taskBegin(null);
+  var list = groupStudents(grp);
+  part.skipped = list.skipped;
+  setStudents(list, grp.name, part);
 }
 
 /* Several classes and groups as one roster.
@@ -394,7 +510,7 @@ function openSeveral(parts) {
     if (p.kind === "section")
       return fetchRoster(p.term, p.crn).catch(function () { return []; });
     var g = S.groups.filter(function (x) { return x.name === p.name; })[0];
-    return g ? groupStudents(g).catch(function () { return []; }) : Promise.resolve([]);
+    return Promise.resolve(g ? groupStudents(g) : []);
   }, function (d, t) { prog("Rosters… " + d + "/" + t, d, t); }).then(function (lists) {
     if (mine !== viewSeq) return;
     var seen = {}, merged = [], rows = 0, skipped = 0;
