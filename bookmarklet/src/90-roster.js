@@ -542,23 +542,35 @@ function redrawKeepingPlace() {
   main.scrollTop = y;
 }
 
+/* Three students in a row that the student host couldn't answer for, and it
+ * stops: a session that has ended answers every one the same way, and asking
+ * the rest of a group of hundreds would only add to what ended it. A short
+ * pause between students keeps it from being a burst; it is the slowest part
+ * of a view and the least urgent. */
+var HOST_STOP_AFTER = 3, HOST_PAUSE = 250;
+var hostHalt = null;           // { view, why } once a run has stopped itself
+
 function hostFetchRun(need) {
-  var mine = viewSeq, term = curTerm(), done = 0;
+  var mine = viewSeq, term = curTerm(), done = 0, inRow = 0;
   hostFetch = { done: 0, total: need.length };
-  need.forEach(function (s) { hostTried[s.uin] = true; });
+  hostHalt = null;
   need.reduce(function (p, s) {
     return p.then(function () {
-      if (mine !== viewSeq || !bridgeReady() || !hostColumns()) return;
-      var jobs = Promise.resolve();
-      function failed(e) { hostErrors[s.uin] = String((e && e.message) || e); }
+      if (mine !== viewSeq || !bridgeReady() || !hostColumns() || hostHalt) return;
+      var jobs = Promise.resolve(), bad = false;
+      function failed(e) { bad = true; hostErrors[s.uin] = String((e && e.message) || e); }
       delete hostErrors[s.uin];
+      hostTried[s.uin] = true;
       if (!colIsHidden("degree") && !degreesKnown[s.uin])
         jobs = jobs.then(function () { return fetchDegrees(s, term); }).catch(failed);
       if (!colIsHidden("gpa") && !gpaKnown[s.uin])
         jobs = jobs.then(function () { return fetchOfficialGPA(s, term); }).catch(failed);
       return jobs.then(function () {
         hostFetch.done = ++done;
+        inRow = bad ? inRow + 1 : 0;
+        if (inRow >= HOST_STOP_AFTER) hostHalt = { view: mine, why: hostErrors[s.uin] };
         if (mine === viewSeq && S.table) redrawKeepingPlace();
+        return pause(HOST_PAUSE);
       });
     });
   }, Promise.resolve()).then(function () {
@@ -566,7 +578,9 @@ function hostFetchRun(need) {
     if (mine !== viewSeq) return;
     if (S.table) redrawKeepingPlace();
     var bad = need.filter(function (s) { return hostErrors[s.uin]; });
-    if (bad.length) idle(hostTrouble(bad.length, hostErrors[bad[0].uin]));
+    if (hostHalt) idle(hostTrouble(bad.length, hostHalt.why) + ". Stopped after " +
+                       HOST_STOP_AFTER + " in a row");
+    else if (bad.length) idle(hostTrouble(bad.length, hostErrors[bad[0].uin]));
   });
 }
 
@@ -574,14 +588,21 @@ function hostFetchButton() {
   if (!hostColumns()) return null;
   var need = S.students.filter(hostNeeds);
   var fresh = need.filter(function (s) { return !hostTried[s.uin]; });
+  var halted = hostHalt && hostHalt.view === viewSeq;
+  // Only once the view has loaded everything else: the student host is the
+  // slowest part and the least urgent, and it should not compete with it.
+  var ready = !viewLoading && !filterLoading && !halted;
   // Started from here, but after this draw: it draws again as it goes.
-  if (fresh.length && bridgeReady() && !hostFetch)
+  if (fresh.length && bridgeReady() && !hostFetch && ready)
     setTimeout(function () { if (!hostFetch && bridgeReady()) hostFetchRun(fresh); });
   if (!need.length && !hostFetch) return null;
   var b;
-  if (hostFetch || (fresh.length && bridgeReady())) {
+  if (hostFetch || (fresh.length && bridgeReady() && ready)) {
     b = btn("Fetching from Student Self-Service… " +
             (hostFetch ? hostFetch.done + "/" + hostFetch.total : "0/" + fresh.length));
+    b.disabled = true;
+  } else if (fresh.length && bridgeReady() && !halted) {
+    b = btn("Student Self-Service waits until the rest has loaded");
     b.disabled = true;
   } else if (!bridgeReady()) {
     b = btn("Connect Student Self-Service");
@@ -593,8 +614,8 @@ function hostFetchButton() {
     };
   } else {
     b = btn("Fetch again (" + need.length + ")");
-    b.title = "Ask Student Self-Service again for the students it didn't answer for";
-    b.onclick = function () { hostFetchRun(need); renderMain(); };
+    b.title = "Ask Student Self-Service again for the students it hasn't answered for";
+    b.onclick = function () { hostHalt = null; hostFetchRun(need); renderMain(); };
   }
   b.setAttribute("data-bc-hostfetch", "");
   return b;

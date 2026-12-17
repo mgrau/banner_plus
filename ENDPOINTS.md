@@ -302,6 +302,23 @@ come into sight, and no more than six requests are out at once, whoever asks
 (`FETCH_AT_ONCE` in `20-api.js`). Until the limit is found, a group also loads
 only its first 100 students (`groupCap` in `60-groups.js`, set in Settings).
 
+**Signed out.** A session that has ended answers every request with a
+redirect to the sign-in page. One tab, opened after an earlier one had ended
+the session, sent 972 searches for a group of 81 before anything said so: the
+routes had never answered with data, so the pages were counted as data, and
+each search was tried several ways. Now a page after a redirect is counted as
+a page whatever the route, and after four in a row with no data between, the
+console sends nothing more (`signedOut` in `20-api.js`) and says to sign in
+again; a click on a class or group lets one more try through.
+
+**The student host counts too.** The GPA and Degree columns are filled by the
+Banner Plus tab on Student Self-Service, up to two requests a student (the
+profile page and `viewGPAHoursList`). They share the user's sign-in with the
+console's own, so the request log counts them, from the number each answer
+says it cost. They wait until a view has loaded everything else, pause a
+quarter of a second between students, and stop after three students in a row
+fail.
+
 ### Meeting times
 
 `sectionDetails/getFacultyMeetingTimes?term=&courseReferenceNumber=` — note **no

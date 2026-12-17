@@ -218,7 +218,9 @@ partway through. The limit is **Largest group to load** in Settings; 0 loads
 everyone. Settings also keeps a log of the requests made to Banner: how many,
 how fast, and when Banner first turned one away. It names routes and counts,
 never students. **Copy** puts it on the clipboard for a bug report, and a view
-that met trouble while it loaded says so in the status line.
+that met trouble while it loaded says so in the status line. If Banner has
+signed you out, the console notices within a few requests, stops asking, and
+says to sign in again.
 
 A group is on screen at once, from its UINs and the names it remembers, and
 fills in as Banner answers: names, then registrations, majors and photos.
@@ -277,8 +279,9 @@ The table has **GPA** and **Degree** columns, hidden until you tick them in
 Columns. The same tab reads the degrees Banner has awarded off each student's
 profile, and the student pane shows them with the student's facts, or says the
 student has applied to graduate. While either column is shown and a tab is
-connected, the table fills it in by itself, one student at a time: the
-registrar's GPA, not the estimate, and the degrees. Without a tab, a
+connected, the table fills it in by itself, one student at a time, once the
+rest of the view has loaded: the registrar's GPA, not the estimate, and the
+degrees. It stops after three students in a row fail. Without a tab, a
 **Connect Student Self-Service** button above the table opens one.
 
 Click the bookmark in a Faculty Self-Service tab and in a Student Self-Service

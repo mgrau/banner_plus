@@ -90,6 +90,10 @@ function exportClassList() {
  * the session. */
 var PHOTOS = { atOnce: 60 };   // an object, so a check can lower it
 
+/* True while a view is still loading its students' records, majors and
+ * photos. The GPA and Degree columns wait for it: see hostFetchButton. */
+var viewLoading = false;
+
 function setStudents(list, label, source, emptyMessage) {
   photoDiag = { tried: 0, ok: 0, noId: 0, lastURL: null, lastStatus: null, lastType: null };
   S.everyone = S.students = list; S.sel = {}; S.focus = null; S.source = source;
@@ -103,6 +107,7 @@ function setStudents(list, label, source, emptyMessage) {
   setRightOpen(false);
   renderSide(); renderMain();
   var note = takeCarry(list), mine = viewSeq;
+  viewLoading = list.length > 0;
 
   /* Nobody to fetch anything for. Said here rather than by the caller: the
    * photo pass below ends in idle("0 students"), which would land after the
@@ -147,6 +152,10 @@ function setStudents(list, label, source, emptyMessage) {
 
   Promise.all([photos, filling, cards]).then(function (r) {
     if (mine !== viewSeq) return;
+    viewLoading = false;
+    // The GPA and Degree columns were waiting for this.
+    if (S.table && hostColumns()) redrawKeepingPlace();
+    if (signedOut.out) { idle(SIGNED_OUT + "."); return; }
     var lost = r[1] || 0;
     var msg = S.everyone.length + " students";
     if (source.overlap) msg += " · " + source.overlap + " in more than one";
@@ -402,7 +411,11 @@ var viewSeq = 0;
  * trouble while it loaded: a reader who doesn't open the console still learns
  * that something went wrong, and where to look. */
 var viewFrom = 0;
-function newView() { viewFrom = reqLog.n; return ++viewSeq; }
+// A new view is also a fresh try after Banner signed the user out.
+function newView() { viewFrom = reqLog.n; trySignedIn(); return ++viewSeq; }
+
+// Said at once, and kept: nothing else this view does can get past it.
+onSignedOut(function () { idle(SIGNED_OUT + "."); });
 
 function troubleNote() {
   var t = troubleSince(viewFrom);
