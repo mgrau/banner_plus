@@ -2178,7 +2178,7 @@ CHECKS = [
       return true;
     """),
 
-    ("a GPA column shows the registrar's figure where it has one, and otherwise the record's", r"""
+    ("a GPA column fills itself with the registrar's figure, one student at a time", r"""
       await openFall101();
       click(byText("button", "Table", main()));
       await waitFor("table", () => main().querySelector("table"));
@@ -2189,31 +2189,36 @@ CHECKS = [
           text(r.children[2].querySelector("b")) + " " + text(r.children[i])).join("|");
       };
       if (heads().indexOf("GPA") > -1) return "GPA is shown before anyone asked for it";
+      if (main().querySelector("[data-bc-hostfetch]")) return "Student Self-Service is offered with no column wanting it";
       click(columnsButton());
       const box = await waitFor("GPA in Columns", () => main().querySelector('[data-bc-col="gpa"] input'));
       box.checked = true;
       box.dispatchEvent(new Event("change"));
       click(columnsButton());
-      // From the records: Jane's A in 3 credits and B+ in 4, John's B in 3.
-      // Mary-Jo's W carries no points.
-      await waitFor("GPAs from the records", () =>
-        /^Jane A Doe ≈3\.\d\d\|Mary-Jo O'Brien \S*\|John Smith ≈3\.00$/.test(col()), 9000);
-      const jane = $$("tr", main())[1].children[heads().indexOf("GPA")];
-      if (!/Approximate/.test(jane.title)) return "an estimate isn't marked: " + jane.title;
+      // No estimate from the letter grades, and with no tab connected, an
+      // offer to connect one.
+      await waitFor("the GPA column", () => heads().indexOf("GPA") > -1);
+      if (col() !== "Jane A Doe |Mary-Jo O'Brien |John Smith ") return "before connecting: " + col();
+      const conn = main().querySelector("[data-bc-hostfetch]");
+      if (text(conn) !== "Connect Student Self-Service") return "the button reads " + text(conn);
 
-      // The registrar's figure, once the bridge has given it, replaces the estimate.
-      click(containing("tr", "Jane A Doe", main())[0]);
-      const head = await waitFor("the registrar's GPA box", () => byText("div", "Registrar's GPA", rightPane()));
-      click(byText("button", "Fetch", head.parentNode));
-      await waitFor("Jane's registrar GPA in the table", () => /Jane A Doe 3\.42(\||$)/.test(col()), 10000);
+      // Connected, it fills in by itself. Mary-Jo has no GPA on file.
+      click(conn);
+      await waitFor("everyone's registrar GPA", () =>
+        col() === "Jane A Doe 3.42|Mary-Jo O'Brien None on file|John Smith 2.87", 12000);
+      await waitFor("the button to go", () => !main().querySelector("[data-bc-hostfetch]"));
       const th = byText("th", "GPA", main());
       if (!/registrar/i.test(th.title)) return "heading tooltip: " + th.title;
       click(th);
-      await waitFor("sorted, highest first", () => /^Jane A Doe 3\.42\|.*John Smith ≈3\.00/.test(col()));
+      await waitFor("sorted, highest first", () =>
+        col() === "Jane A Doe 3.42|John Smith 2.87|Mary-Jo O'Brien None on file");
+      const hits = await (await fetch("/hits")).json();
+      if (hits.filter((h) => h === "student:studentProfile/viewGPAHoursList").length < 1)
+        return "not from the student host: " + hits.join(", ");
       return true;
     """),
 
-    ("degrees awarded come off the student's profile, in the pane and a column fetched for everyone", r"""
+    ("degrees awarded come off the student's profile, in the pane and a column that fills itself", r"""
       await openFall101();
       const card = (re) => $$("img", main()).filter((i) => re.test(text(i.parentNode)))[0].parentNode;
       click(card(/John Smith/));
@@ -2223,6 +2228,8 @@ CHECKS = [
       click(byText("button", "Fetch", head.parentNode));
       await waitFor("John's degree", () => text(deg()) === "Degree: Bachelor of Science, Spring 2026", 10000);
       if (deg().children[0].title !== "Awarded 05/15/2026") return "the date: " + deg().children[0].title;
+      // With the facts at the top, above the exit links.
+      if (!rightPane().querySelector("[data-bc-facts]").contains(deg())) return "the degree is not with the facts";
 
       click(byText("button", "Table", main()));
       await waitFor("table", () => main().querySelector("table"));
@@ -2233,33 +2240,15 @@ CHECKS = [
           text(r.children[2].querySelector("b")) + ": " + text(r.children[i])).join("|");
       };
       if (heads().indexOf("Degree") > -1) return "Degree is shown before anyone asked for it";
-      if (main().querySelector("[data-bc-hostfetch]")) return "Fetch is offered with neither column shown";
       click(columnsButton());
       const box = await waitFor("Degree in Columns", () => main().querySelector('[data-bc-col="degree"] input'));
       box.checked = true;
       box.dispatchEvent(new Event("change"));
       click(columnsButton());
-      await waitFor("John's degree in the table", () => /John Smith: Bachelor of Science, Spring 2026/.test(col()));
-      const fetchAll = await waitFor("Fetch for the rest", () => main().querySelector("[data-bc-hostfetch]"));
-      if (text(fetchAll) !== "Fetch degrees (2)") return "the button reads " + text(fetchAll);
-      click(fetchAll);
+      // The tab is connected, so the column fills in without a click.
       await waitFor("everyone's", () => col() ===
-        "Jane A Doe: None|Mary-Jo O'Brien: None yet · applied: Active(1)|John Smith: Bachelor of Science, Spring 2026", 10000);
+        "Jane A Doe: None|Mary-Jo O'Brien: None yet · applied: Active(1)|John Smith: Bachelor of Science, Spring 2026", 12000);
       await waitFor("the button to go", () => !main().querySelector("[data-bc-hostfetch]"));
-
-      // With GPA shown too, the button asks for the GPAs not yet fetched:
-      // John's came with the pane.
-      click(columnsButton());
-      const gbox = await waitFor("GPA in Columns", () => main().querySelector('[data-bc-col="gpa"] input'));
-      gbox.checked = true;
-      gbox.dispatchEvent(new Event("change"));
-      click(columnsButton());
-      const gpaAll = await waitFor("Fetch GPA", () => main().querySelector("[data-bc-hostfetch]"));
-      if (text(gpaAll) !== "Fetch GPA (2)") return "the button reads " + text(gpaAll);
-      click(gpaAll);
-      const gcol = () => { const i = heads().indexOf("GPA");
-        return $$("tr", main()).slice(1).map((r) => text(r.children[i])).join("|"); };
-      await waitFor("Jane's registrar GPA", () => /^3\.42\|/.test(gcol()), 10000);
 
       // Mary-Jo's pane says she has applied.
       click(containing("tr", "Mary-Jo", main())[0]);
