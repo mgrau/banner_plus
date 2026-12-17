@@ -1793,6 +1793,10 @@ CHECKS = [
       const warn = console.warn;
       console.warn = (...a) => { warns.push(a.join(" ")); warn.apply(console, a); };
       await openFall101();
+      // Photos first: one still in flight would take the turned-away answer
+      // meant for a record, and a missing photo's fallback route never answers
+      // with data, so a page from it is not counted as pushback.
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
       const card = (re) => $$("img", main()).filter((i) => re.test(text(i.parentNode)))[0].parentNode;
       // A first record, so the history route has answered with data.
       click(card(/John Smith/));
@@ -1859,6 +1863,8 @@ CHECKS = [
 
     ("Settings keeps a log of requests to Banner, and a view says when Banner gave trouble", r"""
       await openFall101();
+      // As in the check above: no photo left in flight to meet the pushback.
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
       const card = (re) => $$("img", main()).filter((i) => re.test(text(i.parentNode)))[0].parentNode;
       click(card(/John Smith/));
       await waitFor("John's schedule", () => containing("tr", "PHYS 420", rightPane()).length);
