@@ -1719,7 +1719,8 @@ CHECKS = [
       if (yearOrder.join("|") !== "Fall 2026|Spring 2026|Summer 2025")
         return "wrong transcript order: " + yearOrder.join("|");
       if (!/Calculus I/.test(t) && !/MATH 211/.test(t)) return "older term missing";
-      if (!/Cumulative GPA/.test(t)) return "no computed GPA";
+      // The estimate from the letter grades is no longer drawn beside the registrar's.
+      if (/Cumulative GPA|approx/.test(t)) return "the computed GPA is still shown";
       if (/\(Banner\)/.test(t)) return "the removed official-GPA line is still there";
       return true;
     """),
@@ -2147,30 +2148,36 @@ CHECKS = [
       await openFall101();
       click($$("img", main())[0].parentNode);                  // Jane
       const head = await waitFor("the registrar's GPA box", () =>
-        byText("div", "Registrar's GPA", rightPane()));
-      const fetchBtn = byText("button", "Fetch", head.parentNode);
-      if (!fetchBtn) return "no Fetch button: " + text(head.parentNode);
+        rightPane().querySelector("[data-bc-gpa]"));
+      const fetchBtn = byText("button", "Fetch", head);
+      if (!fetchBtn) return "no Fetch button: " + text(head);
 
       // Fetch opens the profile tab, and the bookmark run there is the bridge.
       click(fetchBtn);
       await waitFor("Jane's figures, through the bridge", () =>
-        /3\.42overall/.test(text(rightPane())), 10000);
-      const box = byText("div", "Registrar's GPA", rightPane()).parentNode;
+        /GPA: 3\.42 · 41 hrs/.test(text(rightPane())), 10000);
+      const box = rightPane().querySelector("[data-bc-gpa]");
       if (/01234567/.test(text(box))) return "the student's ID is shown as a figure: " + text(box);
       if (byText("button", "Fetch", box)) return "Fetch is still offered beside the figures";
       // The advisor, off the profile page, with the email from their card.
       await waitFor("the advisor", () => /Advisor: Pat Q\. Rivera/.test(text(rightPane())), 10000);
       const mail = $$("a", rightPane()).filter((a) => a.href === "mailto:privera@odu.edu")[0];
       if (!mail) return "no advisor email link: " + text(rightPane()).slice(0, 300);
-      // Overall leads, its Overall row is not repeated, and transfer credit
-      // shows hours without the 0.00 Banner sends for it.
-      const lines = Array.from(box.children[1].children).map(text);
-      if (lines.join("|") !== "3.42overall · 41 hrs|Institution 3.42 · 11 hrs|Transfer 30 hrs")
+      // Two lines: overall and its hours, then what it is made of. Its
+      // Overall row is not repeated, and transfer credit shows hours without
+      // the 0.00 Banner sends for it.
+      const lines = Array.from(box.children).map(text);
+      if (lines.join("|") !== "GPA: 3.42 · 41 hrs|Institution 3.42 (11 hrs) · Transfer 30 hrs")
         return "GPA laid out as: " + lines.join("|");
+      // Above the major, with the facts.
+      const facts = Array.from(rightPane().querySelector("[data-bc-facts]").children).map(text);
+      const at = (re) => facts.findIndex((t) => re.test(t));
+      if (!(at(/^Standing/) < at(/^GPA:/) && at(/^GPA:/) < at(/^Major/)))
+        return "the GPA is not between Standing and Major: " + facts.join(" / ");
 
       // Another student, through the same tab, with no second click.
       click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
-      await waitFor("John's figures", () => /2\.87overall/.test(text(rightPane())), 10000);
+      await waitFor("John's figures", () => /GPA: 2\.87 · 96 hrs/.test(text(rightPane())), 10000);
 
       const hits = await (await fetch("/hits")).json();
       if (!hits.includes("student:studentProfile/viewGPAHoursList"))
@@ -2222,10 +2229,10 @@ CHECKS = [
       await openFall101();
       const card = (re) => $$("img", main()).filter((i) => re.test(text(i.parentNode)))[0].parentNode;
       click(card(/John Smith/));
-      const head = await waitFor("the registrar's GPA box", () => byText("div", "Registrar's GPA", rightPane()));
+      const head = await waitFor("the registrar's GPA box", () => rightPane().querySelector("[data-bc-gpa]"));
       const deg = () => rightPane().querySelector("[data-bc-degrees]");
       if (text(deg())) return "a degree before the bridge: " + text(deg());
-      click(byText("button", "Fetch", head.parentNode));
+      click(byText("button", "Fetch", head));
       await waitFor("John's degree", () => text(deg()) === "Degree: Bachelor of Science, Spring 2026", 10000);
       if (deg().children[0].title !== "Awarded 05/15/2026") return "the date: " + deg().children[0].title;
       // With the facts at the top, above the exit links.
@@ -2262,7 +2269,7 @@ CHECKS = [
       await openFall101();
       click($$("img", main())[0].parentNode);                  // Jane
       await waitFor("Jane's figures, without Fetch", () =>
-        /3\.42overall/.test(text(rightPane())), 10000);
+        /GPA: 3\.42 · 41 hrs/.test(text(rightPane())), 10000);
       return true;
     """),
 
@@ -2275,10 +2282,10 @@ CHECKS = [
       await openFall101();
       click($$("img", main())[0].parentNode);                  // Jane
       await waitFor("Jane's figures, without Fetch", () =>
-        /3\.42overall/.test(text(rightPane())), 10000);
+        /GPA: 3\.42 · 41 hrs/.test(text(rightPane())), 10000);
       // And the next student: the profile woken up for Jane knows only Jane.
       click($$("img", main()).filter((i) => /John Smith/.test(text(i.parentNode)))[0].parentNode);
-      await waitFor("John's figures", () => /2\.87overall/.test(text(rightPane())), 10000);
+      await waitFor("John's figures", () => /GPA: 2\.87 · 96 hrs/.test(text(rightPane())), 10000);
       // One tab each, and the page it was clicked on left as it was, in a tab
       // of its own: the opener of the tab that opened this one.
       const first = window.opener.opener;
@@ -2297,15 +2304,15 @@ CHECKS = [
       await openFall101();
       click($$("img", main())[0].parentNode);                  // Jane
       const head = await waitFor("the registrar's GPA box", () =>
-        byText("div", "Registrar's GPA", rightPane()));
-      if (!byText("button", "Fetch", head.parentNode)) return "connected before any bridge ran";
+        rightPane().querySelector("[data-bc-gpa]"));
+      if (!byText("button", "Fetch", head)) return "connected before any bridge ran";
 
       // A student tab opened by hand: no opener, and nothing linking it to
       // this one, so only the hub can bring them together.
       window.open(location.origin.replace("facultyssb.", "studentssb.") +
                   "/StudentSelfService/ssb/studentProfile", "_blank", "noopener");
       await waitFor("Jane's figures, without Fetch", () =>
-        /3\.42overall/.test(text(rightPane())), 10000);
+        /GPA: 3\.42 · 41 hrs/.test(text(rightPane())), 10000);
 
       // Having found this console, it opened no other. A bridge decides within
       // a few seconds of starting, so wait those out before counting.
@@ -2327,7 +2334,7 @@ CHECKS = [
       await openFall101();
       click($$("img", main())[0].parentNode);                  // Jane
       await waitFor("Jane's figures, without Fetch", () =>
-        /3\.42overall/.test(text(rightPane())), 10000);
+        /GPA: 3\.42 · 41 hrs/.test(text(rightPane())), 10000);
       return true;
     """),
 
@@ -2366,8 +2373,7 @@ CHECKS = [
       for (const [what, re] of [["this term", /This term/], ["the transcript", /Transcript/]])
         if (at(re) < links) return what + " comes before the links";
       // The GPA is with the facts, above the links.
-      if (!/Cumulative GPA \(approx\.\): 3\.60/.test(text(kids[links - 1])))
-        return "the GPA is not with the facts: " + text(kids[links - 1]).slice(0, 200);
+      if (!kids[links - 1].querySelector("[data-bc-gpa]")) return "the GPA is not with the facts";
       return true;
     """),
 

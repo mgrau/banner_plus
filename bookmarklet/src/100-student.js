@@ -189,46 +189,51 @@ function majorHistoryBox(s) {
   return box;
 }
 
-/* The registrar's GPA, under the one computed here, so the two can be read
- * against each other. It comes through the bridge (65-bridge.js); without a
- * connected tab the box offers Fetch, which opens the tab the bridge runs in.
+/* The registrar's GPA, with the facts at the top of the pane, in two lines:
+ * the overall figure and its hours, then what it is made of (institution,
+ * transfer). It comes through the bridge (65-bridge.js); without a connected
+ * tab the line offers Fetch, which opens the tab the bridge runs in. The
+ * estimate from the letter grades is not shown beside it: two GPAs a line
+ * apart invite the wrong one to be read.
  *
- * The overall figure leads; the rows under it are what it is made of.
- * Figures already fetched stay on screen if the tab goes away, because they were true a minute ago and refetching them costs Banner
- * a request. */
+ * Figures already fetched stay on screen if the tab goes away, because they
+ * were true a minute ago and refetching them costs Banner a request. */
 var gpaShown = null;           // { s, box } for the student on screen
 
 function gpaFig(v) { return isFinite(+v) && v !== "" ? (+v).toFixed(2) : String(v); }
 function hrs(v) { return (isFinite(+v) && v !== "" ? +v : v) + " hrs"; }
 
 function officialGPABox(s) {
-  var box = el("div", { style: { marginTop: "6px", fontSize: "12px" } });
+  var box = el("div", { style: { gridColumn: "1 / -1" } });
+  box.setAttribute("data-bc-gpa", "");
   gpaShown = { s: s, box: box };
   drawOfficialGPA(box, s);
   return box;
 }
 
+var GREY = { color: "#6b7280" };
+
 function drawOfficialGPA(box, s) {
   box.innerHTML = "";
-  box.appendChild(el("div", { text: "Registrar's GPA", style: {
-    fontWeight: "700", fontSize: "12px", margin: "0 0 4px", color: "#41556f" } }));
+  var line = el("div");
+  line.appendChild(el("span", { text: "GPA: ", style: GREY }));
+  box.appendChild(line);
 
   if (!bridgeReady() && !gpaKnown[s.uin]) {
-    box.appendChild(fetchRow(box, s, "then click Banner Plus in the tab it opens"));
+    fetchBits(line, box, s, "");
     return;
   }
 
   // A tab coming or going redraws the box while a question is out; the
   // answer to the old one then has nowhere to go.
-  var body = el("div", { text: "Asking Banner…", style: { color: "#6b7280", fontSize: "11.5px" } });
-  box.appendChild(body);
+  var body = el("span", { text: "asking Banner…", style: GREY });
+  line.appendChild(body);
   fetchOfficialGPA(s, curTerm()).then(function (g) {
     if (!box.contains(body)) return;
     // The table's GPA column now has the registrar's figure for this student.
     if (S.table && !colIsHidden("gpa")) renderMain();
     body.innerHTML = "";
-    body.style.color = "#16191f";
-    body.style.fontSize = "12px";
+    body.style.color = "";
     // The Overall row repeats the headline, so it is the headline when
     // there is no separate one, and dropped when there is.
     var head = g.overall, rest = [];
@@ -236,62 +241,56 @@ function drawOfficialGPA(box, s) {
       if (/^overall$/i.test(r.type)) { if (!head) head = r; } else rest.push(r);
     });
     if (!head && !rest.length) {
-      body.textContent = "No GPA on file";
+      body.textContent = "none on file";
       body.style.color = "#9aa1ab";
       return;
     }
     if (head) {
-      var top = el("div", { style: { display: "flex", alignItems: "baseline", gap: "6px" } });
-      top.appendChild(el("span", { text: gpaFig(head.gpa),
-        style: { fontSize: "16px", fontWeight: "700" } }));
-      top.appendChild(el("span", { text: "overall · " + hrs(head.hours),
-        style: { color: "#6b7280" } }));
-      body.appendChild(top);
+      body.appendChild(el("span", { text: gpaFig(head.gpa), style: { fontWeight: "700" } }));
+      body.appendChild(el("span", { text: " · " + hrs(head.hours), style: GREY }));
     }
+    if (!rest.length) return;
     // Level only matters once there are two of them.
     var levels = {};
     rest.forEach(function (r) { levels[r.level] = 1; });
     var many = Object.keys(levels).length > 1;
-    rest.forEach(function (r) {
-      var line = el("div", { style: { lineHeight: "1.5" } });
-      line.appendChild(el("span", { text: (many ? r.level + " " : "") + r.type + " ",
-        style: { color: "#6b7280" } }));
-      // Banner keeps no GPA for transfer credit and sends 0.00: hours only.
-      var noGpa = /transfer/i.test(r.type) && !(+r.gpa);
-      line.appendChild(el("span", { text: (noGpa ? "" : gpaFig(r.gpa) + " · ") + hrs(r.hours) }));
-      body.appendChild(line);
-    });
+    box.appendChild(el("div", { style: { color: "#6b7280", fontSize: "11.5px" },
+      text: rest.map(function (r) {
+        // Banner keeps no GPA for transfer credit and sends 0.00: hours only.
+        var noGpa = /transfer/i.test(r.type) && !(+r.gpa);
+        return (many ? r.level + " " : "") + r.type + " " +
+          (noGpa ? hrs(r.hours) : gpaFig(r.gpa) + " (" + hrs(r.hours) + ")");
+      }).join(" · ") }));
   }, function (e) {
     if (!box.contains(body)) return;
-    body.textContent = "Banner wouldn't answer: " + (e.message || e);
+    body.textContent = "Banner wouldn't answer: " + (e.message || e) + " ";
     body.style.color = "#b3261e";
-    box.appendChild(fetchRow(box, s, ""));
+    fetchBits(line, box, s, "");
   });
 }
 
 /* Fetch does whatever getting the figure takes. With a tab connected that is
  * the question again; without one, it opens the tab the bridge runs in. The
  * bookmark click there stays the user's, because no page can make it — see
- * 65-bridge.js. */
-function fetchRow(box, s, hint) {
-  var row = el("div", { style: { display: "flex", alignItems: "center", gap: "8px",
-    marginTop: "2px" } });
+ * 65-bridge.js. Small, so the line stays one line. */
+function fetchBits(line, box, s, hint) {
   var b = btn("Fetch");
+  b.style.padding = "0 8px";
+  b.style.fontSize = "11.5px";
   b.title = "Opens this student's Banner profile in a new tab. Click Banner Plus " +
     "there, and that tab fetches the registrar's GPA for every student you open " +
     "while it stays open. Or click Banner Plus in any Student Self-Service tab: " +
     "it finds this console by itself. If the bookmark there only offers to open " +
     "Faculty Self-Service, it was dragged before this existed: drag it again " +
     "from the install page.";
-  var note = el("span", { text: hint, style: { color: "#9aa1ab", fontSize: "11.5px" } });
+  var note = el("span", { text: hint, style: { color: "#9aa1ab", fontSize: "11.5px", marginLeft: "6px" } });
   b.onclick = function () {
     if (bridgeReady()) { drawOfficialGPA(box, s); return; }
     openBridgeTab(profileURL(s.uin, curTerm()));
     note.textContent = "Now click Banner Plus in that tab.";
   };
-  row.appendChild(b);
-  row.appendChild(note);
-  return row;
+  line.appendChild(b);
+  line.appendChild(note);
 }
 
 /* Advisors, under Email in the facts, once the bridge can ask. Nothing is
@@ -409,13 +408,15 @@ function focusStudent(s) {
     minWidth: "0", flex: "1 1 auto", display: "grid", columnGap: "14px", rowGap: "1px",
     gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", alignContent: "start" } });
   var here = semestersHere(s.admit, curTerm());
-  [["UIN", s.uin], ["Standing", s.standing],
+  [["UIN", s.uin], ["Standing", s.standing], ["GPA"],
    ["Major", (s.majors || []).join(" / ")], ["College", s.college],
    ["Admitted", s.admit],
    // The table's Year column; Semesters is a tick away there.
    ["Year", here == null ? "" : String(yearHere(here))],
    ["Email", s.email, true]]
     .forEach(function (kv) {
+      // Above the major: what is looked for first. Across both columns.
+      if (kv[0] === "GPA") { if (s.uin) facts.appendChild(officialGPABox(s)); return; }
       if (!kv[1]) return;
       var r = el("div", { style: kv[2] ? { gridColumn: "1 / -1", overflowWrap: "anywhere" }
                                        : { overflowWrap: "anywhere" } });
@@ -432,12 +433,6 @@ function focusStudent(s) {
   facts.appendChild(deg);
   degreesShown = { s: s, box: deg };
   drawDegrees(deg, s);
-  /* GPA with the facts rather than under the transcript: it is what is
-   * looked for first. Filled once the record is in, since the estimate is
-   * worked out from it; the registrar's figure follows, through the bridge. */
-  var gpaSlot = el("div", { style: { gridColumn: "1 / -1" } });
-  gpaSlot.setAttribute("data-bc-gpa", "");
-  facts.appendChild(gpaSlot);
   if (s.confidential)
     facts.appendChild(el("div", { text: "Directory information confidential",
       style: { gridColumn: "1 / -1", color: "#b3261e", fontWeight: "600", marginTop: "2px" } }));
@@ -461,7 +456,6 @@ function focusStudent(s) {
       out.push(el("div", { text: "Couldn't load registration history: " + s.historyError +
         ". Click the student to try again, or reload this tab if Banner has signed you out.",
         style: { color: "#b3261e", fontSize: "12px", lineHeight: "1.45", margin: "6px 0" } }));
-      if (s.uin) gpaSlot.appendChild(officialGPABox(s));
       showRight(out);
       return;
     }
@@ -518,19 +512,6 @@ function focusStudent(s) {
     out.push(el("div", { text: "Transcript", style: {
       fontWeight: "700", fontSize: "12px", margin: "14px 0 4px", color: "#41556f" } }));
     out.push(transcriptGrid(s));
-    /* The GPA these grades add up to, and so only approximate; why is in the
-     * tooltip. The registrar's own figure follows it, through the bridge. */
-    var all = gpaOf(s.history);
-    if (all) {
-      var g = el("div", {
-        title: "Computed from the letter grades in the transcript: blind to repeats, grade " +
-               "forgiveness and transfer credit, so it can disagree with the registrar." });
-      g.appendChild(el("span", { text: "Cumulative GPA (approx.): ", style: { color: "#6b7280" } }));
-      g.appendChild(el("span", { text: all.gpa.toFixed(2), style: { fontWeight: "600" } }));
-      g.appendChild(el("span", { text: " · " + all.hours + " credits", style: { color: "#6b7280" } }));
-      gpaSlot.appendChild(g);
-    }
-    if (s.uin) gpaSlot.appendChild(officialGPABox(s));
 
     showRight(out);
   }).catch(function (e) {

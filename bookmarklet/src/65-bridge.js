@@ -16,7 +16,7 @@
  * that click is the only way in short of an extension. A bridge that finds no
  * console opens Faculty Self-Service itself, and the console clicked there
  * comes up connected with nothing to switch back to. The console's Fetch,
- * under Registrar's GPA, opens the student tab the other way round.
+ * beside GPA in the student pane, opens the student tab the other way round.
  *
  *   console ──ask──► bridge ──fetch──► student host
  *   console ◄─answer─ bridge
