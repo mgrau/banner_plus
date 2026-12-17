@@ -665,6 +665,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if fam == "classList/classListDetail":
             pidms = ROSTERS.get(q.get("crn", ""), [])
+            self.server.met.update(pidms)
             detail, summary = [], []
             for p in pidms:
                 s = STUDENTS[p]
@@ -682,6 +683,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.server.roster_shuffled:
                 detail.reverse()
             return self.send_json({"classlistDetail": detail, "classlistSummary": summary})
+
+        # Asked about a student this session has met in neither a class list
+        # nor a search, Banner answered contact cards with HTTP 500.
+        if (fam in ("studentContactCardPicture/picture", "studentContactCard/retrieveData")
+                and pidm_of(q.get("bannerId", "")) in STUDENTS
+                and pidm_of(q.get("bannerId", "")) not in self.server.met):
+            return self.send_blob(b"Internal Server Error", "text/plain", 500)
 
         if fam in ("studentContactCardPicture/picture", "classListPicture/picture"):
             p = pidm_of(q.get("bannerId", ""))
@@ -825,6 +833,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 last = (body.get("lastName") or "").lower()
                 hit = hit or (last and s["name"].lower().startswith(last))
                 if hit:
+                    self.server.met.add(p)
                     out.append({"id": s["uin"], "name": s["name"],
                                 "xyz": base64.b64encode(p.encode()).decode()})
             return self.send_json({"result": out})
@@ -898,6 +907,7 @@ def serve(port: int, console_js: str, hub_html: str, verbose: bool = False):
     srv.throttle_after = None  # see /throttle
     srv.throttle_count = 0
     srv.throttle_family = ""
+    srv.met = set()             # students a class list or search has shown
     srv.current_student = None
     srv.navs = []              # pages loaded into a tab, in order; see /navs
     srv.verbose = verbose

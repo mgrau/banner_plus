@@ -117,38 +117,51 @@ function setStudents(list, label, source, emptyMessage) {
     return;
   }
 
+  var filling = list.some(function (s) { return s.fromGroup && !s.filled; })
+    ? fillIn(list, mine, groupsIn(source)) : Promise.resolve(0);
+
+  /* A group's students are asked about in the order Banner expects: the
+   * search, then their record, and only then a contact card or photo. Asked
+   * for those first, the moment a group was drawn, Banner answered contact
+   * cards with HTTP 500 and then pages, in a session that was otherwise fine.
+   * So a view with group students asks for the rest once fillIn is done. */
+  var after = filling.busy ? filling : Promise.resolve(0);
+
   /* Contact card for anyone without a major: it needs only a bannerId, so it
    * answers for a student in none of your sections, which a group's mostly
    * are. Curriculum adds college and admit term, but only for a student in a
-   * section you teach: for anyone else's it answers 403. A group's students
-   * have no CRN until their records are in, so fillIn asks for theirs. */
-  var needCard = list.filter(function (s) {
-    return (!s.majors || !s.majors.length || s.majors[0] === "—") && !s.cardTried;
-  });
-  var cards = pool(needCard, CONCURRENCY, function (s) {
-    var term = s.term || curTerm();
-    s.cardTried = true;
-    return fetchContactCard(s, term).then(function () {
-      if (s.crn && !s.admit && youTeach(term, s.crn)) return fetchCurriculum(s, term);
+   * section you teach: for anyone else's it answers 403. */
+  var cards = after.then(function () {
+    if (mine !== viewSeq) return;
+    var needCard = S.everyone.filter(function (s) {
+      return (!s.majors || !s.majors.length || s.majors[0] === "\u2014") && !s.cardTried && askable(s);
+    });
+    return pool(needCard, CONCURRENCY, function (s) {
+      var term = s.term || curTerm();
+      s.cardTried = true;
+      return fetchContactCard(s, term).then(function () {
+        if (s.crn && !s.admit && !s.curTried && youTeach(term, s.crn)) {
+          s.curTried = true;
+          return fetchCurriculum(s, term);
+        }
+      });
     });
   }).then(function () { if (mine === viewSeq) redrawKeepingPlace(); });
 
-  var filling = list.some(function (s) { return s.fromGroup && (s.found === null || !s.history); })
-    ? fillIn(list, mine, groupsIn(source)) : Promise.resolve(0);
-
   var photos;
-  if (photoLazy) photos = Promise.resolve();
-  else {
-    var needPhoto = list.filter(function (s) { return !s.photo && !s.photoTried; });
+  if (photoLazy) photos = after.then(function () { if (mine === viewSeq) redrawKeepingPlace(); });
+  else photos = after.then(function () {
+    if (mine !== viewSeq) return;
+    var needPhoto = S.everyone.filter(function (s) { return !s.photo && !s.photoTried && askable(s); });
     if (!filling.busy) taskPhase("Photos… 0/" + needPhoto.length, 0.15, 1);
-    photos = pool(needPhoto, CONCURRENCY, function (s) {
+    return pool(needPhoto, CONCURRENCY, function (s) {
       s.photoTried = true;
       return fetchPhoto(s).then(function (uri) {
         s.photo = uri;
         if (uri && s._img) s._img.src = uri;
       });
-    }, function (d, t) { if (!filling.busy) prog("Photos… " + d + "/" + t, d, t); });
-  }
+    }, function (d, t) { if (mine === viewSeq) prog("Photos… " + d + "/" + t, d, t); });
+  });
 
   Promise.all([photos, filling, cards]).then(function (r) {
     if (mine !== viewSeq) return;
@@ -180,8 +193,12 @@ function setStudents(list, label, source, emptyMessage) {
  * new view drops whatever the last one still had waiting. */
 var photoLazy = false, photoSeen = null, photoWaiting = [], photoBusy = 0;
 
+// Ready to be asked about beyond the search: see setStudents.
+function askable(s) { return !s.fromGroup || s.filled; }
+
 function watchPhoto(img, s) {
-  if (!photoLazy || s.photo || s.photoTried || !s.uin || !window.IntersectionObserver) return;
+  if (!photoLazy || s.photo || s.photoTried || !s.uin || !askable(s) ||
+      !window.IntersectionObserver) return;
   if (!photoSeen) photoSeen = new IntersectionObserver(function (seen) {
     seen.forEach(function (e) {
       if (!e.isIntersecting) return;
@@ -194,7 +211,7 @@ function watchPhoto(img, s) {
 }
 
 function queuePhoto(s) {
-  if (!s || s.photo || s.photoTried) return;
+  if (!s || s.photo || s.photoTried || !askable(s)) return;
   s.photoTried = true;
   photoWaiting.push(s);
   pumpPhotos();
@@ -279,6 +296,7 @@ function fillIn(list, mine, groups) {
         });
         var c = now.filter(function (x) { return youTeach(x.termCode, x.crn); })[0] || now[0];
         if (c) s.crn = c.crn;
+        s.filled = true;
       });
       var cur = found.filter(function (s) {
         return s.crn && !s.admit && !s.curTried && youTeach(curTerm(), s.crn);

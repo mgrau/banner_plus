@@ -308,8 +308,21 @@ the session, sent 972 searches for a group of 81 before anything said so: the
 routes had never answered with data, so the pages were counted as data, and
 each search was tried several ways. Now a page after a redirect is counted as
 a page whatever the route, and after four in a row with no data between, the
-console sends nothing more (`signedOut` in `20-api.js`) and says to sign in
-again; a click on a class or group lets one more try through.
+console asks once more for something that answered with data earlier in
+the tab (the term list or your classes). Only a page there too means signed
+out: then the console sends nothing more (`signedOut` in `20-api.js`) and says
+to sign in again, and a click on a class or group lets one more try through.
+A first version counted any four pages and stopped a working tab: contact
+cards had answered HTTP 500 and then pages while classes and terms still
+answered. The log now gives where a redirect landed (host and the first three
+steps of the path, never the query).
+
+**Search first.** Asked for contact cards before the students' search, the
+moment a group was drawn, Banner answered HTTP 500 for every one. In the order
+it had always been asked (search, then registration history, then contact
+card and photo) it answers. So a group's students are drawn at once but asked
+about in that order; the stub refuses a contact card or photo for a student it
+has met in neither a class list nor a search.
 
 **The student host counts too.** The GPA and Degree columns are filled by the
 Banner Plus tab on Student Self-Service, up to two requests a student (the
