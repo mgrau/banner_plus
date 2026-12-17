@@ -264,16 +264,13 @@ both hosts: clicked in a Student Self-Service tab, the bookmark becomes a
 bridge, a small strip that reads the registrar's GPA for the console, for every
 student you open while it stays open.
 
-The table has a **GPA** column, hidden until you tick it in Columns. It shows
-the registrar's figure for each student it has been fetched for, and otherwise
-the one the letter grades add up to, greyed and marked ≈. Showing it loads
-every student's registrations, as a pathway column does.
-
-The same tab reads the degrees Banner has awarded off each student's profile.
-The student pane shows them under the advisors, or says the student has applied
-to graduate, and a **Degree** column, also hidden until ticked, lists them.
-With GPA or Degree shown, a **Fetch** button above the table asks the student
-host for everyone shown who hasn't been asked yet, one student at a time.
+The table has **GPA** and **Degree** columns, hidden until you tick them in
+Columns. The same tab reads the degrees Banner has awarded off each student's
+profile, and the student pane shows them with the student's facts, or says the
+student has applied to graduate. While either column is shown and a tab is
+connected, the table fills it in by itself, one student at a time: the
+registrar's GPA, not the estimate, and the degrees. Without a tab, a
+**Connect Student Self-Service** button above the table opens one.
 
 Click the bookmark in a Faculty Self-Service tab and in a Student Self-Service
 tab, in either order, however the tabs were opened, and they find each other.

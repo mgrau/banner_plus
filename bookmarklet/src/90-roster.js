@@ -397,9 +397,8 @@ function iconButton(paths, label, title) {
  * name to is not much use, and it carries the confidential flag.
  *
  * A column can also start hidden. Semesters does: Year says what most people
- * ask, and Semesters is a tick away in Columns. GPA does too, because showing
- * it loads every student's registrations, and Degree, which is empty until
- * the student host has been asked. So the stored value is a
+ * ask, and Semesters is a tick away in Columns. GPA and Degree do too:
+ * shown, they ask the student host for every student, one at a time. So the stored value is a
  * choice either way (true hidden, false shown), and a column with no choice
  * stored takes its default. */
 var COLHIDE_KEY = "banner_console_colhide";
@@ -503,12 +502,18 @@ function columnDragSource(node, c) {
 var colsOpen = false;
 
 /* The registrar's GPA and the degrees awarded come from the student host,
- * through the bridge, one student at a time. With either column shown, this
- * asks for everyone shown who hasn't been asked: the profile page, which has
- * the degrees, and the GPA if that column is shown, so two requests a student
- * at most, one after another. Without a connected tab it opens one, as the
- * pane's Fetch does. A new view stops it. */
+ * through the bridge, one student at a time. While either column is shown
+ * and a tab there is connected, the table fills them in by itself: everyone
+ * shown who hasn't been asked, in the table's order. A student costs the
+ * profile page, which has the degrees, and the GPA if that column is shown:
+ * two requests at most, one after another. Each student is asked once a
+ * session, so one that fails is not asked over and over; the button offers
+ * those again. Without a connected tab the button opens one, as the pane's
+ * Fetch does. Hiding both columns, or opening another view, stops it. */
 var hostFetch = null;          // { done, total } while one runs
+var hostTried = {};            // uin: true, once asked this session
+
+function hostColumns() { return !colIsHidden("gpa") || !colIsHidden("degree"); }
 
 function hostNeeds(s) {
   if (!s.uin) return false;
@@ -516,49 +521,68 @@ function hostNeeds(s) {
          (!colIsHidden("gpa") && !gpaKnown[s.uin]);
 }
 
-function hostFetchButton() {
-  if (colIsHidden("degree") && colIsHidden("gpa")) return null;
-  var need = S.students.filter(hostNeeds);
-  if (!need.length && !hostFetch) return null;
-  // Named for what is still missing, not for every column shown.
-  var what = [
-    need.some(function (s) { return !colIsHidden("gpa") && !gpaKnown[s.uin]; }) && "GPA",
-    need.some(function (s) { return !colIsHidden("degree") && !degreesKnown[s.uin]; }) && "degrees"
-  ].filter(Boolean).join(" and ") || hostFetch.what;
-  var b = btn(hostFetch ? "Fetching " + what + "… " + hostFetch.done + "/" + hostFetch.total
-                        : "Fetch " + what + " (" + need.length + ")");
-  b.setAttribute("data-bc-hostfetch", "");
-  b.title = "Asks Student Self-Service, one student at a time, through a Banner Plus tab there";
-  if (hostFetch) { b.disabled = true; return b; }
-  b.onclick = function () {
-    if (!bridgeReady()) {
-      openBridgeTab(profileURL(need[0].uin, curTerm()));
-      idle("Click Banner Plus in the Student Self-Service tab, then Fetch again");
-      return;
-    }
-    var mine = viewSeq, term = curTerm(), done = 0;
-    hostFetch = { done: 0, total: need.length, what: what };
-    renderMain();
-    need.reduce(function (p, s) {
-      return p.then(function () {
-        if (mine !== viewSeq || !bridgeReady()) return;
-        var jobs = Promise.resolve();
-        if (!colIsHidden("degree") && !degreesKnown[s.uin])
-          jobs = jobs.then(function () { return fetchDegrees(s, term); }).catch(function () {});
-        if (!colIsHidden("gpa") && !gpaKnown[s.uin])
-          jobs = jobs.then(function () { return fetchOfficialGPA(s, term); }).catch(function () {});
-        return jobs.then(function () {
-          hostFetch.done = ++done;
-          if (done % 10 === 0 && mine === viewSeq) renderMain();
-        });
+// Drawn again with the scroll kept, so a column filling in doesn't jump.
+function redrawKeepingPlace() {
+  var y = main.scrollTop;
+  renderMain();
+  main.scrollTop = y;
+}
+
+function hostFetchRun(need) {
+  var mine = viewSeq, term = curTerm(), done = 0;
+  hostFetch = { done: 0, total: need.length };
+  need.forEach(function (s) { hostTried[s.uin] = true; });
+  need.reduce(function (p, s) {
+    return p.then(function () {
+      if (mine !== viewSeq || !bridgeReady() || !hostColumns()) return;
+      var jobs = Promise.resolve();
+      if (!colIsHidden("degree") && !degreesKnown[s.uin])
+        jobs = jobs.then(function () { return fetchDegrees(s, term); }).catch(function () {});
+      if (!colIsHidden("gpa") && !gpaKnown[s.uin])
+        jobs = jobs.then(function () { return fetchOfficialGPA(s, term); }).catch(function () {});
+      return jobs.then(function () {
+        hostFetch.done = ++done;
+        if (mine === viewSeq && S.table) redrawKeepingPlace();
       });
-    }, Promise.resolve()).then(function () {
-      hostFetch = null;
-      if (mine === viewSeq) renderMain();
     });
-  };
+  }, Promise.resolve()).then(function () {
+    hostFetch = null;
+    if (mine === viewSeq && S.table) redrawKeepingPlace();
+  });
+}
+
+function hostFetchButton() {
+  if (!hostColumns()) return null;
+  var need = S.students.filter(hostNeeds);
+  var fresh = need.filter(function (s) { return !hostTried[s.uin]; });
+  // Started from here, but after this draw: it draws again as it goes.
+  if (fresh.length && bridgeReady() && !hostFetch)
+    setTimeout(function () { if (!hostFetch && bridgeReady()) hostFetchRun(fresh); });
+  if (!need.length && !hostFetch) return null;
+  var b;
+  if (hostFetch || (fresh.length && bridgeReady())) {
+    b = btn("Fetching from Student Self-Service… " +
+            (hostFetch ? hostFetch.done + "/" + hostFetch.total : "0/" + fresh.length));
+    b.disabled = true;
+  } else if (!bridgeReady()) {
+    b = btn("Connect Student Self-Service");
+    b.title = "Opens a student's profile in a new tab. Click Banner Plus there, and the " +
+      "GPA and Degree columns fill in, one student at a time";
+    b.onclick = function () {
+      openBridgeTab(profileURL(need[0].uin, curTerm()));
+      idle("Click Banner Plus in the Student Self-Service tab");
+    };
+  } else {
+    b = btn("Fetch again (" + need.length + ")");
+    b.title = "Ask Student Self-Service again for the students it didn't answer for";
+    b.onclick = function () { hostFetchRun(need); renderMain(); };
+  }
+  b.setAttribute("data-bc-hostfetch", "");
   return b;
 }
+
+/* Fills in as soon as a tab connects, if a column is waiting on it. */
+onBridge(function () { if (S.table && hostColumns()) renderMain(); });
 
 function columnsButton() {
   var wrap = el("div", { "data-bc-cols": "1", style: { position: "relative" } });
@@ -976,38 +1000,41 @@ function tableColumns() {
         var y = yearHere(semestersHere(s.admit, term));
         return y ? String(y) : "";
       } },
-    /* The registrar's figure where the student host has given it (a student
-     * opened with a tab connected there), and otherwise the one the letter
-     * grades on the record add up to, marked ≈ because it can't see repeats,
-     * grade forgiveness or transfer credit. It needs registrations, so a
-     * table showing it asks for them, as a pathway column does. */
-    { key: "gpa", label: "GPA", history: true,
-      hint: "The registrar's GPA where it has been fetched; otherwise ≈, from the letter grades " +
-            "on the record, which can't see repeats, grade forgiveness or transfer credit",
+    /* The registrar's figure, from the student host, which the table asks
+     * for by itself while this column is shown (see hostFetchRun). Not the
+     * estimate the pane works out from the letter grades: a column of those
+     * would be read as the registrar's. */
+    { key: "gpa", label: "GPA",
+      hint: "The registrar's overall GPA, from Student Self-Service. Filled in one student " +
+            "at a time while this column is shown and a Banner Plus tab is connected there",
       get: function (s) {
-        var g = gpaFor(s);
-        if (g) return (g.official ? "" : "≈") + g.gpa.toFixed(2);
-        return s.history ? "" : s.historyError ? NO_RECORD : filterLoading ? "…" : "";
+        if (!s.uin) return "";
+        if (gpaKnown[s.uin]) {
+          var g = registrarGPA(s);
+          return g === null ? "None on file" : g.toFixed(2);
+        }
+        return hostTried[s.uin] ? (hostFetch ? "…" : "Couldn't fetch") : "";
       },
       paint: function (s, td) {
-        var g = gpaFor(s);
-        if (!g || g.official) return;
-        td.style.color = "#6b7280";
-        td.title = "Approximate: from the letter grades on the record";
+        if (s.uin && gpaKnown[s.uin] && registrarGPA(s) !== null) {
+          td.style.fontVariantNumeric = "tabular-nums";
+          return;
+        }
+        td.style.color = "#9aa1ab";
       },
       cmp: function (a, b) {
-        var x = gpaFor(a), y = gpaFor(b);
-        if (!x || !y) return (x ? -1 : 0) + (y ? 1 : 0) || byName(a, b);
-        return x.gpa === y.gpa ? byName(a, b) : x.gpa > y.gpa ? -1 : 1;
+        var x = registrarGPA(a), y = registrarGPA(b);
+        if (x === null || y === null) return (x !== null ? -1 : 0) + (y !== null ? 1 : 0) || byName(a, b);
+        return x === y ? byName(a, b) : x > y ? -1 : 1;
       } },
     /* What Banner has awarded, off the student's profile on the student
      * host: empty until asked, there or by Fetch above the table. */
     { key: "degree", label: "Degree",
-      hint: "Degrees awarded, from the student's profile in Student Self-Service. " +
-            "Empty until fetched: open the student, or use Fetch above the table",
+      hint: "Degrees awarded, from the student's profile in Student Self-Service. Filled in " +
+            "one student at a time while this column is shown and a Banner Plus tab is connected there",
       get: function (s) {
         var g = s.uin && degreesKnown[s.uin];
-        if (!g) return "";
+        if (!g) return s.uin && hostTried[s.uin] ? (hostFetch ? "…" : "Couldn't fetch") : "";
         if (g.degrees.length) return g.degrees.map(degreeText).join("; ");
         if (!g.found) return "Couldn't read";
         return g.applications && !/^none$/i.test(g.applications)
@@ -1015,7 +1042,7 @@ function tableColumns() {
       },
       paint: function (s, td) {
         var g = s.uin && degreesKnown[s.uin];
-        if (g && !g.degrees.length) td.style.color = "#6b7280";
+        if (!g || !g.degrees.length) td.style.color = "#6b7280";
       } },
     { key: "email", label: "Email", get: function (s) { return s.email || ""; } }
   ];
@@ -1097,14 +1124,6 @@ function tableColumns() {
       } });
   });
   return orderColumns(COLS);
-}
-
-/* A student's GPA for the table: { gpa, official }, or null with nothing to go on. */
-function gpaFor(s) {
-  var r = registrarGPA(s);
-  if (r !== null) return { gpa: r, official: true };
-  var a = s.history ? gpaOf(s.history) : null;
-  return a ? { gpa: a.gpa, official: false } : null;
 }
 
 function studentTable() {
