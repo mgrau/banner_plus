@@ -202,7 +202,7 @@ function gpaFig(v) { return isFinite(+v) && v !== "" ? (+v).toFixed(2) : String(
 function hrs(v) { return (isFinite(+v) && v !== "" ? +v : v) + " hrs"; }
 
 function officialGPABox(s) {
-  var box = el("div", { style: { marginTop: "12px", fontSize: "12px" } });
+  var box = el("div", { style: { marginTop: "6px", fontSize: "12px" } });
   gpaShown = { s: s, box: box };
   drawOfficialGPA(box, s);
   return box;
@@ -412,9 +412,8 @@ function focusStudent(s) {
   [["UIN", s.uin], ["Standing", s.standing],
    ["Major", (s.majors || []).join(" / ")], ["College", s.college],
    ["Admitted", s.admit],
-   // The table's Semesters and Year columns, in words.
-   ["Here", here == null ? "" : yearLabel(yearHere(here)) + ", " +
-     (here ? here + " semester" + (here === 1 ? "" : "s") + " before this one" : "first semester")],
+   // The table's Year column; Semesters is a tick away there.
+   ["Year", here == null ? "" : String(yearHere(here))],
    ["Email", s.email, true]]
     .forEach(function (kv) {
       if (!kv[1]) return;
@@ -433,6 +432,12 @@ function focusStudent(s) {
   facts.appendChild(deg);
   degreesShown = { s: s, box: deg };
   drawDegrees(deg, s);
+  /* GPA with the facts rather than under the transcript: it is what is
+   * looked for first. Filled once the record is in, since the estimate is
+   * worked out from it; the registrar's figure follows, through the bridge. */
+  var gpaSlot = el("div", { style: { gridColumn: "1 / -1" } });
+  gpaSlot.setAttribute("data-bc-gpa", "");
+  facts.appendChild(gpaSlot);
   if (s.confidential)
     facts.appendChild(el("div", { text: "Directory information confidential",
       style: { gridColumn: "1 / -1", color: "#b3261e", fontWeight: "600", marginTop: "2px" } }));
@@ -456,7 +461,7 @@ function focusStudent(s) {
       out.push(el("div", { text: "Couldn't load registration history: " + s.historyError +
         ". Click the student to try again, or reload this tab if Banner has signed you out.",
         style: { color: "#b3261e", fontSize: "12px", lineHeight: "1.45", margin: "6px 0" } }));
-      if (s.uin) out.push(officialGPABox(s));
+      if (s.uin) gpaSlot.appendChild(officialGPABox(s));
       showRight(out);
       return;
     }
@@ -517,14 +522,15 @@ function focusStudent(s) {
      * tooltip. The registrar's own figure follows it, through the bridge. */
     var all = gpaOf(s.history);
     if (all) {
-      out.push(el("div", {
-        text: "Cumulative GPA (approx.) " + all.gpa.toFixed(2) + " · " + all.hours + " credits",
-        title: "Computed from the letter grades above: blind to repeats, grade " +
-               "forgiveness and transfer credit, so it can disagree with the registrar.",
-        style: { borderTop: "2px solid #222", marginTop: "6px", paddingTop: "4px",
-                 fontSize: "12px", fontWeight: "600" } }));
+      var g = el("div", {
+        title: "Computed from the letter grades in the transcript: blind to repeats, grade " +
+               "forgiveness and transfer credit, so it can disagree with the registrar." });
+      g.appendChild(el("span", { text: "Cumulative GPA (approx.): ", style: { color: "#6b7280" } }));
+      g.appendChild(el("span", { text: all.gpa.toFixed(2), style: { fontWeight: "600" } }));
+      g.appendChild(el("span", { text: " · " + all.hours + " credits", style: { color: "#6b7280" } }));
+      gpaSlot.appendChild(g);
     }
-    if (s.uin) out.push(officialGPABox(s));
+    if (s.uin) gpaSlot.appendChild(officialGPABox(s));
 
     showRight(out);
   }).catch(function (e) {

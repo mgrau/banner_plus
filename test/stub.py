@@ -408,10 +408,17 @@ def pidm_of(uin: str) -> str | None:
 
 
 def class_grade(pidm: str, crn: str, field: str):
+    # Banner puts NOACCESS where a grade hasn't been given yet.
     for c in HISTORY.get(pidm, []):
         if c["crn"] == crn:
-            return c.get(field) or None
+            return c.get(field) or "NOACCESS"
     return None
+
+
+def as_sent(courses: list) -> list:
+    """A record as Banner sends it: NOACCESS for a grade not given yet."""
+    return [dict(c, finalGrade=c.get("finalGrade") or "NOACCESS",
+                 midtermGrade=c.get("midtermGrade") or "NOACCESS") for c in courses]
 
 
 def curriculum(pidm: str) -> dict:
@@ -825,7 +832,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.make_current(p)
                 time.sleep(0.15)
                 p = self.server.current_student
-                return self.send_json({"registrationGrid": {"result": HISTORY.get(p, [])},
+                return self.send_json({"registrationGrid": {"result": as_sent(HISTORY.get(p, []))},
                                        "studentProfile": {}})
             if self.server.history_crossed and p in STUDENTS:
                 self.server.history_crossed -= 1
@@ -838,7 +845,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.server.grid_crossed -= 1
                 grid = next(o for o in STUDENTS if o != p and o in HISTORY)
             return self.send_json({
-                "registrationGrid": {"result": HISTORY.get(grid, [])},
+                "registrationGrid": {"result": as_sent(HISTORY.get(grid, []))},
                 "studentProfile": ({"name": s.get("name")} if self.server.profile_name_only
                                    else {"name": s.get("name"), "bannerId": s.get("uin")})})
 

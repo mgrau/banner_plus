@@ -672,7 +672,10 @@ function askHistory(s, term, batch) {
       return {
         term: c.term, termCode: String(c.termCode || ""), crn: String(c.crn || ""),
         course: c.course, title: c.courseTitle, credits: c.credits,
-        status: c.status, midterm: c.midtermGrade, final: c.finalGrade, meetings: []
+        status: c.status, meetings: [],
+        // See noGrade: a placeholder, not a grade.
+        midterm: noGrade(c.midtermGrade) ? "" : c.midtermGrade,
+        final: noGrade(c.finalGrade) ? "" : c.finalGrade
       };
     });
     var sec = s.inSection;
