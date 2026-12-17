@@ -149,7 +149,7 @@ function loadFilterHistories() {
     /* Drawn again even if another class has been opened since. Its table or
      * its charts asked for registrations while this was busy, were turned
      * away, and nothing else would ask for them again. */
-    renderMain();
+    redrawKeepingPlace();
   });
 }
 
@@ -536,11 +536,41 @@ function hostNeeds(s) {
 }
 
 // Drawn again with the scroll kept, so a column filling in doesn't jump.
+/* Redrawn for something that arrived, not for something the user did: an
+ * answer from Banner, while a view fills in. Not while a mouse button is down,
+ * because a click is a press and a release on the same element, and a table
+ * rebuilt between the two has lost the header or row that was pressed: while
+ * a big group filled in, a click to sort was mostly lost. The redraw owed is
+ * made just after the release, once the click has landed. */
+var pointerDown = 0, redrawOwed = false, owedTimer = null;   // pointerDown: when pressed
+// Longer than any click. A release that never comes (over another frame,
+// outside the window) must not hold every redraw back for good.
+var CLICK_LONGEST = 1500;
+
 function redrawKeepingPlace() {
+  if (pointerDown && Date.now() - pointerDown < CLICK_LONGEST) {
+    redrawOwed = true;
+    if (!owedTimer) owedTimer = setTimeout(pointerUp, CLICK_LONGEST);
+    return;
+  }
   var y = main.scrollTop;
   renderMain();
   main.scrollTop = y;
 }
+
+function pointerUp() {
+  pointerDown = 0;
+  clearTimeout(owedTimer);
+  owedTimer = null;
+  if (!redrawOwed) return;
+  redrawOwed = false;
+  setTimeout(redrawKeepingPlace);
+}
+document.addEventListener("mousedown", function () { pointerDown = Date.now(); }, true);
+document.addEventListener("mouseup", pointerUp, true);
+// A drag that ends outside the window may never send its mouseup.
+document.addEventListener("dragend", pointerUp, true);
+window.addEventListener("blur", pointerUp);
 
 /* Three students in a row that the student host couldn't answer for, and it
  * stops: a session that has ended answers every one the same way, and asking
@@ -622,7 +652,7 @@ function hostFetchButton() {
 }
 
 /* Fills in as soon as a tab connects, if a column is waiting on it. */
-onBridge(function () { if (S.table && hostColumns()) renderMain(); });
+onBridge(function () { if (S.table && hostColumns()) redrawKeepingPlace(); });
 
 function columnsButton() {
   var wrap = el("div", { "data-bc-cols": "1", style: { position: "relative" } });

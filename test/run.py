@@ -1939,6 +1939,24 @@ CHECKS = [
       return true;
     """),
 
+    ("a click to sort lands even when answers redraw the table between press and release", r"""
+      await openFall101();
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      const th = $$("th", main()).filter((t) => /^UIN/.test(text(t)))[0];
+      const table = main().querySelector("table");
+      th.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      // An answer arrives while the button is down.
+      redrawKeepingPlace();
+      if (main().querySelector("table") !== table) return "redrawn under the pressed header";
+      th.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      th.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await waitFor("sorted by UIN", () => byText("th", "UIN ▲", main()));
+      // And the redraw it owed was made after.
+      await waitFor("the owed redraw", () => main().querySelector("table") !== table);
+      return true;
+    """),
+
     ("a big view fetches photos as they come into sight", r"""
       PHOTOS.atOnce = 1;
       await openFall101();
@@ -3333,6 +3351,7 @@ CHECKS = [
 INTERNAL = {"a term is current until a few days after its exams",
             "a student with no admit term counts from the first term on their record",
             "a big view fetches photos as they come into sight",
+            "a click to sort lands even when answers redraw the table between press and release",
             "a group asks for curriculum only in sections you teach, and a refusal is not trouble",
             "a batch stops asking once Banner keeps sending a sign-in page",
             "with Banner answering from the session's student, every record is still the student's own",
@@ -3409,7 +3428,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -3515,7 +3534,7 @@ def main() -> int:
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
                           "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
                           "semestersHere, yearHere, "
-                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS} = window.__bp;\n") + script
+                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

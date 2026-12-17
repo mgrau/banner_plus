@@ -231,7 +231,7 @@ function drawOfficialGPA(box, s) {
   fetchOfficialGPA(s, curTerm()).then(function (g) {
     if (!box.contains(body)) return;
     // The table's GPA column now has the registrar's figure for this student.
-    if (S.table && !colIsHidden("gpa")) renderMain();
+    if (S.table && !colIsHidden("gpa")) redrawKeepingPlace();
     body.innerHTML = "";
     body.style.color = "";
     // The Overall row repeats the headline, so it is the headline when
@@ -347,7 +347,7 @@ function drawDegrees(box, s) {
       box.appendChild(r);
     }
     // The table's Degree column now has this student.
-    if (S.table && !colIsHidden("degree")) renderMain();
+    if (S.table && !colIsHidden("degree")) redrawKeepingPlace();
   }, function () {});
 }
 
@@ -446,7 +446,7 @@ function focusStudent(s) {
   taskBegin(null);
   hydrate([s], curTerm()).then(function () {
     idle(null);
-    if (S.table) renderMain();
+    if (S.table) redrawKeepingPlace();
     /* Clicking another student while this one loads starts a second fetch,
      * and the two can land in either order. Drawing this one late would put
      * its schedule under the other student's name and photo. */
