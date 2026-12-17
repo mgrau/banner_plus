@@ -269,6 +269,12 @@ the registrar's figure for each student it has been fetched for, and otherwise
 the one the letter grades add up to, greyed and marked ≈. Showing it loads
 every student's registrations, as a pathway column does.
 
+The same tab reads the degrees Banner has awarded off each student's profile.
+The student pane shows them under the advisors, or says the student has applied
+to graduate, and a **Degree** column, also hidden until ticked, lists them.
+With GPA or Degree shown, a **Fetch** button above the table asks the student
+host for everyone shown who hasn't been asked yet, one student at a time.
+
 Click the bookmark in a Faculty Self-Service tab and in a Student Self-Service
 tab, in either order, however the tabs were opened, and they find each other.
 Two shortcuts open the second tab for you:

@@ -478,6 +478,26 @@ a heading `h3#advisorInformation`, then one `div.row` per advisor with
 the card's `bannerId` wants has not been seen. If it is not, the card fails
 and the name is shown without the email.
 
+### Degrees awarded
+
+Also on the profile page as served, under a heading `h3#gradInformation`
+("Graduation Information"). Each fact is a `div.row` holding a `strong` label
+and a `span` value:
+
+- `Graduation Applications:`, whose span holds an `a.graduationApplicationLink`
+  with a status and count as its text, as in "Active(1)". Its onclick opens
+  `ssb/viewGraduationApplication?studentId=&termCode=#!/viewDetail`, an app of
+  its own whose requests have not been recorded. Its `studentId` is a short
+  internal number, like an advisor's `data-id`, not the UIN.
+- Per degree awarded, three rows in order: `Awarded Degree:` (the degree's
+  name), `Term:` (as in "Spring 2026") and `Date:` (MM/DD/YYYY).
+
+`degreesIn` in `65-bridge.js` reads it, and says whether the heading was
+there at all. What the section looks like for a student with no degree has
+not been seen; the stub assumes the heading and the applications row only.
+Reading degrees costs no request beyond the profile, which the bridge
+fetches anyway.
+
 Seen on the profile, not used yet: `studentHolds/showHolds?studentId=`
 (each hold's description, reason and dates), `viewRegistrationNotices`
 (standing, time tickets, enrollment status) and `viewRegisteredCourseList`
