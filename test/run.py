@@ -2005,6 +2005,31 @@ CHECKS = [
       return true;
     """),
 
+    ("one route failing is not taken for being signed out", r"""
+      await openFall101();
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
+      const cards = $$("img", main()).map((i) => i.parentNode);
+      const tickOf = (c) => Array.from(c.children).filter((n) => n.title === "Select")[0];
+      cards.forEach((c) => click(tickOf(c)));
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 3 students"))).parentNode;
+      $$("input", card)[0].value = "cards fail";
+      // Photos answer with the sign-in page, and nothing else does: the
+      // session is fine.
+      await fetch("/throttle?after=0&count=50&family=Picture");
+      click(byText("button", "Create group", card));
+      await waitFor("the group loaded", () => /^3 students/.test(status()), 15000);
+      if (/signed you out/.test(status())) return "taken for signed out: " + status();
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      const log = text(drawer().querySelector("[data-bc-reqlog]"));
+      if (/signed out/.test(log)) return "the log says signed out: " + log;
+      if (!/studentContactCardPicture\/picture: \d+ asked, \d+ data, [1-9]\d* pages/.test(log))
+        return "the photos didn't fail as set up: " + log.split("By route:")[1];
+      if (!/probe: \d+ asked, [1-9]\d* data/.test(log)) return "the session wasn't asked about: " + log;
+      return true;
+    """),
+
     ("Settings keeps a log of requests to Banner, and a view says when Banner gave trouble", r"""
       await openFall101();
       // As in the check above: no photo left in flight to meet the pushback.
@@ -2030,9 +2055,9 @@ CHECKS = [
       click(gear);
       await waitFor("the drawer", () => drawer().style.visibility === "visible");
       const l = log();
-      if (!/First trouble: a web page for registrationHistory\/fetchRegistrationHistory( after a redirect)?, at request (\d+)/.test(l))
+      if (!/First trouble: a web page for registrationHistory\/fetchRegistrationHistory( after a redirect( to \S+)?)?, at request (\d+)/.test(l))
         return "no first trouble: " + l;
-      if (!/Trouble by request: #\d+ a web page \(registrationHistory, [\d.]+ s\)/.test(l)) return "no list: " + l;
+      if (!/Trouble by request: #\d+ a web page \(registrationHistory, [\d.]+ s(, to \S+)?\)/.test(l)) return "no list: " + l;
       if (!/registrationHistory\/fetchRegistrationHistory: \d+ asked, \d+ data, 1 pages/.test(l))
         return "the page is not counted: " + l;
       if (/0123456\d|DOE|SMITH|Jane|John|bannerId/.test(l)) return "a student is named in the log: " + l;
@@ -3477,6 +3502,7 @@ def run_one(srv, url: str, timeout: int = 45) -> tuple[bool, str]:
     srv.throttle_after = None
     srv.throttle_count = 0
     srv.throttle_family = ""
+    srv.met = set()
     srv.hits.clear()
     srv.navs.clear()
     profile = Path(tempfile.mkdtemp(prefix="bp-chrome-"))

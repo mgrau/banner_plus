@@ -31,7 +31,8 @@ var base = location.origin + "/" + APP;
  * The student host's bridge is a separate page with its own requests, and is
  * not counted here. */
 var reqLog = { times: [], fams: [], n: 0, inFlight: 0, peakInFlight: 0,
-               since: null, episodes: 0, byFam: {}, trouble: [], first: null };
+               since: null, episodes: 0, byFam: {}, trouble: [], first: null,
+               dataSeen: false };
 
 /* At most this many requests to Banner at once, whoever asks. Each caller's
  * pool kept its own six, so a group's searches, contact cards and photos
@@ -62,6 +63,28 @@ var SIGNED_OUT = "Banner has signed you out. Sign in to Banner again, then click
 var signedOut = { streak: 0, out: false, watchers: [] };
 
 function onSignedOut(fn) { signedOut.watchers.push(fn); }
+
+// Routes about no student, cheap to ask again, that say whether the session
+// is alive: the probe asks the last of these to answer with data.
+var SESSION_PROBES = { "studentPagesCommonSearch/fetchTerms": 1, "courseList/courseList": 1 };
+
+function signOut(family, n, r) {
+  signedOut.out = true;
+  noteTrouble(family, "signed out", n, true, landedOn(r));
+  console.warn("[console] " + SIGNED_OUT + ". Stopped asking " + rateReport(Date.now()));
+  signedOut.watchers.forEach(function (fn) { try { fn(); } catch (e) {} });
+}
+
+function probeSession(family, n, r) {
+  var g = signedOut.good;
+  signedOut.probing = true;
+  sendFetch("probe", g.url, g.opts, false).then(function (p) {
+    signedOut.probing = false;
+    var page = /text\/html/i.test(p.headers.get("content-type") || "");
+    if (p.ok && !page) { signedOut.streak = 0; return; }
+    if (page && p.redirected) signOut(family, n, r);
+  }, function () { signedOut.probing = false; });
+}
 function trySignedIn() { signedOut.out = false; signedOut.streak = 0; }
 
 function signedOutError() {
@@ -88,6 +111,9 @@ function sendFetch(family, url, opts, wantPage) {
   f.asked++;
   return fetch(url, opts).then(function (r) {
     fetchDone();
+    // What was asked, for probeSession to ask again; kept in memory only.
+    r.bpRequest = { url: url, opts: opts };
+    r.bpMethod = (opts && opts.method) || "GET";
     noteAnswer(family, r, wantPage, n);
     return r;
   }, function (e) {
@@ -140,15 +166,24 @@ function noteAnswer(family, r, wantPage, n) {
   // A page is a page, whether or not its route has answered with data yet.
   else if (why || html) f.pages++;
   else f.data++;
+  /* Pages in a row say something is wrong, but not what: a session that has
+   * ended, or one route Banner is failing on. Contact cards once answered
+   * HTTP 500 and then pages while classes and terms still answered, and
+   * taken for sign-out that stopped a working tab. So the console asks once
+   * more for something that answered with data earlier, and only a page
+   * there too means signed out. With nothing that has answered yet, there is
+   * nothing to ask, and the pages are the answer. */
   if (html && r.redirected) {
-    if (++signedOut.streak >= SIGNED_OUT_AFTER && !signedOut.out) {
-      signedOut.out = true;
-      noteTrouble(family, "signed out", n, true);
-      console.warn("[console] " + SIGNED_OUT + ". Stopped asking " + rateReport(Date.now()));
-      signedOut.watchers.forEach(function (fn) { try { fn(); } catch (e) {} });
+    if (++signedOut.streak >= SIGNED_OUT_AFTER && !signedOut.out && !signedOut.probing) {
+      if (!signedOut.good) signOut(family, n, r);
+      else probeSession(family, n, r);
     }
-  } else if (r.ok && !html) signedOut.streak = 0;
-  if (why) { noteTrouble(family, why, n, r.redirected); return; }
+  } else if (r.ok && !html) {
+    signedOut.streak = 0;
+    if (!wantPage && family !== "probe" && /^GET$/i.test((r.bpMethod || "GET")) && SESSION_PROBES[family])
+      signedOut.good = r.bpRequest;
+  }
+  if (why) { noteTrouble(family, why, n, r.redirected, landedOn(r)); return; }
   if (L.since && r.ok) {
     if (L.episodes <= 5)
       console.warn("[console] Banner answered with data again " + secs(Date.now() - L.since.at) +
@@ -161,10 +196,22 @@ function noteAnswer(family, r, wantPage, n) {
 /* Every answer that went wrong is kept (the first two hundred), with the
  * request it answered, so the log can say whether trouble began at the fiftieth
  * request or the five hundredth, and how fast they had been going. */
-function noteTrouble(family, why, n, redirected) {
+/* Where a redirect ended: the host if it isn't this one, and the first three
+ * steps of the path. Never the query, which can carry a student's ID. It is
+ * the only clue to which page Banner sent: a sign-in page, an error page, the
+ * app's front page. */
+function landedOn(r) {
+  if (!r || !r.redirected || !r.url) return "";
+  var u;
+  try { u = new URL(r.url); } catch (e) { return ""; }
+  return (u.host === location.host ? "" : u.host) + "/" +
+    u.pathname.split("/").filter(Boolean).slice(0, 3).join("/");
+}
+
+function noteTrouble(family, why, n, redirected, to) {
   var L = reqLog, now = Date.now();
   var t = { n: n, at: L.times.length ? now - L.times[0] : 0, family: family, why: why,
-            redirected: !!redirected };
+            redirected: !!redirected, to: to || "" };
   if (L.trouble.length < 200) L.trouble.push(t);
   if (!L.first) { L.first = t; t.rate = rateReport(now); }
   if (L.since) { L.since.refused++; return; }
@@ -205,12 +252,14 @@ function requestReport() {
   if (!L.first) out.push("No trouble: every answer was data, or a refusal while finding a route.");
   else {
     out.push("First trouble: " + L.first.why + " for " + L.first.family +
-      (L.first.redirected ? " after a redirect" : "") + ", " + L.first.rate);
+      (L.first.redirected ? " after a redirect" + (L.first.to ? " to " + L.first.to : "") : "") +
+      ", " + L.first.rate);
     out.push("Trouble in all: " + L.trouble.length + (L.trouble.length >= 200 ? " or more" : "") +
       " answers, in " + L.episodes + " stretch" + (L.episodes === 1 ? "" : "es") + "." +
       (L.since ? " Still going: nothing but trouble since request " + L.since.n + "." : ""));
     out.push("Trouble by request: " + L.trouble.slice(0, 12).map(function (t) {
-      return "#" + t.n + " " + t.why + " (" + t.family.split("/")[0] + ", " + secs(t.at) + ")";
+      return "#" + t.n + " " + t.why + " (" + t.family.split("/")[0] + ", " + secs(t.at) +
+        (t.to ? ", to " + t.to : "") + ")";
     }).join("; ") + (L.trouble.length > 12 ? "; …" : "") + ".");
   }
   if (hostLog.answers)
