@@ -663,6 +663,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.make_current(p)
             if p is None:
                 return self.not_found()
+            # Banner answers only for a section you teach; anyone else's is 403.
+            if not any(x["courseReferenceNumber"] == q.get("crn", "")
+                       for secs in SECTIONS.values() for x in secs):
+                self.send_response(403)
+                self.end_headers()
+                return
             return self.send_json({"data": curriculum(p)})
 
         if fam == "sectionDetails/getFacultyMeetingTimes":

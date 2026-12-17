@@ -1861,6 +1861,37 @@ CHECKS = [
       return true;
     """),
 
+    ("a group asks for curriculum only in sections you teach, and a refusal is not trouble", r"""
+      await openFall101();
+      if (!youTeach("202610", "10001")) return "PHYS 101 is not yours";
+      if (youTeach("202610", "10005")) return "MATH 212 is yours";
+      if (youTeach("202520", "10001")) return "PHYS 101 is yours in another term";
+      // Mary-Jo's record has MATH 212, which isn't yours, after PHYS 101,
+      // which is: her CRN must be PHYS 101's.
+      const cards = $$("img", main()).map((i) => i.parentNode);
+      const tickOf = (c) => Array.from(c.children).filter((n) => n.title === "Select")[0];
+      cards.filter((c) => /Mary-Jo/.test(text(c))).forEach((c) => click(tickOf(c)));
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 1 student"))).parentNode;
+      $$("input", card)[0].value = "one";
+      click(byText("button", "Create group", card));
+      await waitFor("the group", () => /^1 students?/.test(status()) && $$("img", main()).length === 1, 12000);
+      const mj = S.students[0];
+      if (mj.crn !== "10001") return "Mary-Jo's CRN: " + mj.crn;
+      await waitFor("her admit term, from curriculum", () => mj.admit, 6000);
+
+      // A refusal from a route that has answered is counted, not reported.
+      if (await fetchCurriculum({ uin: "01234569", crn: "10005" }, "202610") !== null)
+        return "curriculum answered for a section that isn't yours";
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      const log = text(drawer().querySelector("[data-bc-reqlog]"));
+      if (!/studentDetails\/curriculum: \d+ asked, 1 data, HTTP 403 ×\d/.test(log)) return "the refusal is not counted: " + log;
+      if (/First trouble/.test(log)) return "a refusal was taken for trouble: " + log;
+      if (/Banner gave trouble/.test(status())) return "status: " + status();
+      return true;
+    """),
+
     ("Settings keeps a log of requests to Banner, and a view says when Banner gave trouble", r"""
       await openFall101();
       // As in the check above: no photo left in flight to meet the pushback.
@@ -3076,6 +3107,7 @@ CHECKS = [
 # These checks reach into the console's own scope, which a bookmarklet
 # does not expose. They run with the IIFE opened up; see harness().
 INTERNAL = {"a term is current until a few days after its exams",
+            "a group asks for curriculum only in sections you teach, and a refusal is not trouble",
             "a batch stops asking once Banner keeps sending a sign-in page",
             "with Banner answering from the session's student, every record is still the student's own",
             "a name in another form still fits, and a classmate's doesn't",
@@ -3151,7 +3183,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -3256,7 +3288,7 @@ def main() -> int:
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
                           "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
                           "semestersHere, yearHere, "
-                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm} = window.__bp;\n") + script
+                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student
