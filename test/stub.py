@@ -528,6 +528,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # as Pages serves it. Here both are the build under test.
         if u.path in ("/testing/console.js", "/testing/hub.html"):
             self.server.hits.add("testing:" + u.path.rsplit("/", 1)[1])
+            if "//studentssb." in self.headers.get("Referer", ""):
+                self.server.hits.add("student:testing:" + u.path.rsplit("/", 1)[1])
             u = u._replace(path=u.path[len("/testing"):])
         if u.path == "/console.js":
             # Loaded by a student-host page means the bridge ran there.
