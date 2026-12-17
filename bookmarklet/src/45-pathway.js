@@ -29,10 +29,13 @@
  *
  * Two more marks make a whole degree fit, not only its ladder:
  *
+ *   level Undergraduate
  *   major Physics | Physics Education
  *   CHEM 121N (any time)
  *
- * "major" limits a pathway to students in one of those majors, and "*"
+ * "level Undergraduate" limits it to undergraduates, so a graduate student
+ * in the major's courses is not judged against the bachelor's ladder; see
+ * levelOf. "major" limits a pathway to students in one of those majors, and "*"
  * stands for any run of characters: "major *phys*" takes in every major with
  * "phys" in its name, which is shorter than keeping a list of five degree
  * names in step with the registrar. Without "major",
@@ -131,6 +134,13 @@ function parsePathways(text, name) {
       var g = m[1].toUpperCase();
       if (!(g in POINTS)) errors.push({ line: n, msg: "\"" + m[1] + "\" is not a letter grade" });
       else current().grade = g;
+      return;
+    }
+    // Undergraduate or Graduate: see levelOf.
+    if ((m = /^levels?\s+(.+)$/i.exec(line))) {
+      var ls = m[1].split(/\s*[|,]\s*/).map(function (x) { return x.trim(); }).filter(Boolean);
+      var pl = current();
+      pl.levels = (pl.levels || []).concat(ls);
       return;
     }
     // Majors as Banner names them, which is what the Major filter lists.
@@ -266,7 +276,36 @@ function pathways() {
  * known yet (a group member before the lookup answers) is judged rather
  * than dropped: a row that vanishes as data arrives is harder to trust than
  * one that does. */
+/* Undergraduate or graduate, from whatever says so: the class list's level
+ * or curriculum's, and otherwise the level of the courses on the record's
+ * latest term, which is the level the student registered at. Banner may
+ * write it as a word or a code, so it is read as one of the two where it can
+ * be, and left as written where it can't. Empty when nothing says. */
+function levelOf(s) {
+  var said = s && s.level;
+  if (!said && s && s.history) {
+    var latest = "", by = {};
+    s.history.forEach(function (c) { if (c.level && c.termCode > latest) latest = c.termCode; });
+    s.history.forEach(function (c) {
+      if (c.level && c.termCode === latest) by[c.level] = (by[c.level] || 0) + 1;
+    });
+    said = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; })[0] || "";
+  }
+  return levelName(said);
+}
+function levelName(x) {
+  x = String(x || "").trim();
+  if (/^(u|ug|undergrad)/i.test(x)) return "Undergraduate";
+  if (/^(g|gr|gd|grad|master|doctor|ph\.?d)/i.test(x)) return "Graduate";
+  return x;
+}
+
 function pathwayApplies(pw, s) {
+  if (pw.levels && pw.levels.length) {
+    var lv = levelOf(s);
+    // Unknown is not left out, as an unknown major isn't: nothing says so.
+    if (lv && !pw.levels.some(function (p) { return majorMatches(levelName(p), lv); })) return false;
+  }
   if (!pw.majors || !pw.majors.length) return true;
   var ms = (s && s.majors) || [];
   if (!ms.length || (ms.length === 1 && ms[0] === "\u2014")) return true;

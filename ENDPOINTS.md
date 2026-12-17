@@ -92,6 +92,12 @@ confidentialIndicator  registrationDesc  registrationStatus  registrationSequenc
 gradeMidTerm  gradeFinal  olrStartDate  olrEndDate  termCode  courseReferenceNumber
 ```
 
+A pathway's `level` line reads `levelDescription` here, `level` in a
+curriculum, and otherwise each registration's `level` on the latest term of
+the student's history (`levelOf` in `45-pathway.js`). Their values have not
+been recorded, so "Undergraduate" and "Graduate", or codes beginning with U and
+G, are both read.
+
 The table's Grade column reads `gradeMidTerm` and `gradeFinal` as the
 student's midterm and final grade in this class, and takes null or blank as no
 grade yet.

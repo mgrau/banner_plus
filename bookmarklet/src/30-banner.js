@@ -252,6 +252,8 @@ function fetchRoster(term, crn) {
           inSection: { term: String(term), crn: String(crn) },
           college: pc.college || "", admit: pc.termAdmit || "",
           standing: s.classDescription || d.classDescription || "",
+          // Undergraduate or graduate: see levelOf.
+          level: s.levelDescription || pc.level || "",
           confidential: s.confidentialIndicator === true,
           email: s.emailAddress || "", crn: String(crn), term: String(term),
           // Their grades in this class, which the class list carries: see classGrade.
@@ -458,6 +460,7 @@ function fetchCurriculum(s, term) {
       if (pc.college) s.college = pc.college;
       if (pc.termAdmit) s.admit = pc.termAdmit;
       if (pc.level && !s.standing) s.standing = pc.level;
+      if (pc.level) s.level = pc.level;
       return d;
     }).catch(function () { return null; });
 }
@@ -713,7 +716,7 @@ function askHistory(s, term, batch) {
       return {
         term: c.term, termCode: String(c.termCode || ""), crn: String(c.crn || ""),
         course: c.course, title: c.courseTitle, credits: c.credits,
-        status: c.status, meetings: [],
+        status: c.status, meetings: [], level: c.level || "",
         // See noGrade: a placeholder, not a grade.
         midterm: noGrade(c.midtermGrade) ? "" : c.midtermGrade,
         final: noGrade(c.finalGrade) ? "" : c.finalGrade
