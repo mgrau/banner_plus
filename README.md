@@ -42,6 +42,13 @@ Sorted, it runs A+ down to F, then WF, then W. A group named after a class
 ("PHYS 231 lab crew") gets the column too, read off each student's
 registration history: the latest time they took it, with the term beside the
 grade when it isn't this one, or the term in the group's name if it has one.
+When any of a class's students (or such a group's) has a grade, the right pane
+shows how the grades fell: a bar per grade with how many and what share, the
+average, and the DFW rate (D, F or a withdrawal). It uses final grades once
+anybody has one, and midterms until then, and counts the students shown, so a
+filter narrows it. Clicking a grade selects the students who got it. A student's
+pane takes its place and gives it back when closed. Its × hides it, and
+**Grades** in the header shows it again.
 Shift-click more classes or groups in the sidebar to see them as one roster,
 each student once, with the table saying which of them each came from.
 Under **Filter**, narrow any of these by major (a double major counts under
@@ -308,6 +315,7 @@ function — so an editor can parse one without the rest, but only the bundle ru
 | `96-cohort` | charts of the students shown as a group: retention, GPA over time, majors |
 | `100-student` | the student pane and the transcript grid |
 | `105-course` | the floating course pane — switched off; the file says why |
+| `107-grades` | the right pane's grade distribution, for a class or a group named after a course |
 | `110-scheduling` | shared free time |
 | `120-load` | opening a section or a group |
 | `130-boot` | terms, and starting up |

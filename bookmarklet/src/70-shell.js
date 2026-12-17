@@ -461,6 +461,7 @@ gutter.addEventListener("mousedown", function (ev) {
 });
 
 function setRightOpen(open) {
+  if (!open) rightShows = null;      // see restRight
   right.style.display = open ? "block" : "none";
   gutter.style.display = open ? "block" : "none";
   if (open) right.style.width = rightW + "px";
