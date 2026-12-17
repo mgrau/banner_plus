@@ -51,7 +51,10 @@ var POINTS = { "A+": 4, A: 4, "A-": 3.7, "B+": 3.3, B: 3, "B-": 2.7, "C+": 2.3, 
                "C-": 1.7, "D+": 1.3, D: 1, "D-": 0.7, F: 0 };
 
 // A grade as Banner sends it, which may be null or padded, as "B+" or "".
-function gradeText(g) { return g == null ? "" : String(g).trim().toUpperCase(); }
+/* Banner sends NOACCESS (spelled NOACESS too) in place of a grade not yet
+ * given, or not for this user to see. It is no grade, and is shown as none. */
+function noGrade(g) { return /^\s*NO\s*ACC?ESS\s*$/i.test(g == null ? "" : String(g)); }
+function gradeText(g) { return g == null || noGrade(g) ? "" : String(g).trim().toUpperCase(); }
 
 /* A student's grade in the class on screen, from its class list: the final
  * once there is one, otherwise the midterm, otherwise null. */

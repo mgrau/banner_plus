@@ -767,7 +767,8 @@ CHECKS = [
 
       // The student pane says it in words.
       click($$("tr", main()).filter((r) => /Jane/.test(text(r)))[0]);
-      await waitFor("Jane's pane", () => /Here: Year 3, 6 semesters before this one/.test(text(rightPane())));
+      await waitFor("Jane's pane", () => /Year: 3/.test(text(rightPane())));
+      if (/semesters? before|Here:/.test(text(rightPane()))) return "the pane still counts semesters: " + text(rightPane()).slice(0, 300);
       // Its facts are two columns: UIN beside Standing, and Email across both.
       const facts = rightPane().querySelector("[data-bc-facts]");
       const fact = (label) => $$("div", facts).filter((d) => text(d).indexOf(label + ": ") === 0)[0];
@@ -2373,9 +2374,27 @@ CHECKS = [
       // Directly under the photograph and facts, and above everything else.
       if (!/UIN: 01234567/.test(text(kids[links - 1])))
         return "not directly under the facts, but under: " + text(kids[links - 1]).slice(0, 60);
-      for (const [what, re] of [["this term", /This term/], ["the transcript", /Transcript/],
-                                ["the GPA", /Cumulative GPA/]])
+      for (const [what, re] of [["this term", /This term/], ["the transcript", /Transcript/]])
         if (at(re) < links) return what + " comes before the links";
+      // The GPA is with the facts, above the links.
+      if (!/Cumulative GPA \(approx\.\): 3\.60/.test(text(kids[links - 1])))
+        return "the GPA is not with the facts: " + text(kids[links - 1]).slice(0, 200);
+      return true;
+    """),
+
+    ("a grade Banner sends as NOACCESS is shown as no grade", r"""
+      await openFall101();
+      // The stub sends NOACCESS for every grade not given yet, as Banner does:
+      // Jane's and Mary-Jo's PHYS 101 finals, and John's PHYS 420.
+      click(byText("button", "Table", main()));
+      await waitFor("the Grade column", () => $$("th", main()).some((t) => /^Grade/.test(text(t))));
+      await waitFor("the grade panel", () => rightPane().querySelector("[data-bc-gradesub]"));
+      if (/NO ?ACC?ESS/i.test(text(main()))) return "the table shows it: " + text(main()).slice(0, 300);
+      if (/NO ?ACC?ESS/i.test(text(rightPane()))) return "the grade panel shows it";
+      click(containing("tr", "John Smith", main())[0]);
+      await waitFor("John's record", () => containing("tr", "PHYS 420", rightPane()).length);
+      await waitFor("his transcript", () => containing("div", "Transcript", rightPane()).length);
+      if (/NO ?ACC?ESS/i.test(text(rightPane()))) return "the pane shows it: " + text(rightPane()).slice(0, 400);
       return true;
     """),
 
