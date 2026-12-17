@@ -214,6 +214,7 @@ function listenForBridge() {
     if (m.kind === "answer") {
       clearTimeout(w.timer);
       delete bridgeWaiting[m.id];
+      noteBridgeAnswer(m);
       if (m.ok) { w.resolve(m.data); return; }
       var e = new Error(m.error || "the bridge could not answer");
       e.status = m.status;
@@ -277,6 +278,7 @@ function askStudentHost(family, qs) {
   var order = bridgePrefixFor[family] ? [bridgePrefixFor[family]] : ["/", "/ssb/"];
   function attempt(i) {
     var p = order[i], last = i + 1 >= order.length;
+    hostMade++;
     return fetch(base + p + family + "?" + qs,
                  { credentials: "same-origin", headers: apiHeaders() })
       .then(function (r) {
@@ -308,9 +310,15 @@ var profileFor = /\/studentProfile/i.test(location.pathname) && TOKEN
   ? new URLSearchParams(location.search).get("studentId") : null;
 var profileDoc = profileFor ? document : null;
 
+/* Requests this tab has made of the student host, so each answer can say how
+ * many it cost, and the console's request log can count them: they share the
+ * user's Banner sign-in with the console's own. */
+var hostMade = 0;
+
 function warmProfile(uin, term) {
   if (profileFor === uin) return Promise.resolve(true);
   profileDoc = null;
+  hostMade++;
   return fetch(base + "/ssb/studentProfile?studentId=" + encodeURIComponent(uin) +
                (term ? "&term=" + encodeURIComponent(term) : ""),
                { credentials: "same-origin" })
@@ -471,15 +479,16 @@ function serveBridge() {
     if (!(family || read) || !/^\d{1,12}$/.test(uin))
       return send({ kind: "answer", to: m.from, id: m.id, ok: false,
                     error: "not something the bridge answers" });
+    var before = hostMade;
     return warmProfile(uin, term).then(function () {
       if (read) return read(profileFor === uin ? profileDoc : null);
       return askStudentHost(family, "studentId=" + encodeURIComponent(uin));
     }).then(function (j) {
       answered++; draw();
-      send({ kind: "answer", to: m.from, id: m.id, ok: true, data: j });
+      send({ kind: "answer", to: m.from, id: m.id, ok: true, data: j, made: hostMade - before });
     }, function (e) {
       send({ kind: "answer", to: m.from, id: m.id, ok: false, status: e.status || null,
-             error: e.message || String(e) });
+             error: e.message || String(e), made: hostMade - before });
     });
   }
 

@@ -1811,7 +1811,7 @@ CHECKS = [
       click(card(/Jane A Doe/));
       await waitFor("the pushback report", () => pushed().length);
       const w = pushed()[0];
-      if (!/^\[console\] Banner pushed back \(a web page for registrationHistory\/fetchRegistrationHistory\) at request \d+, [\d.]+ s after the first/.test(w))
+      if (!/^\[console\] Banner pushed back \(a web page for registrationHistory\/fetchRegistrationHistory\)( after a redirect)? at request \d+, [\d.]+ s after the first/.test(w))
         return "report: " + w;
       for (const part of [/Last 10 s: \d+\./, /Last 60 s: \d+ \(.*registrationHistory\/fetchRegistrationHistory \d+/,
                           /Busiest 10 s: \d+\./, /Most at once: \d+\./])
@@ -1952,6 +1952,41 @@ CHECKS = [
       return true;
     """),
 
+    ("signed out, the console stops asking Banner and says so, and a click tries again", r"""
+      await booted();
+      click(sectionRows().filter((r) => /PHYS 226/.test(text(r)))[0]);
+      await waitFor("PHYS 226", () => /^2 students/.test(status()), 9000);
+      const linh = $$("img", main()).map((i) => i.parentNode).filter((c) => /Linh/.test(text(c)))[0];
+      click(Array.from(linh.children).filter((n) => n.title === "Select")[0]);
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 1 student"))).parentNode;
+      $$("input", card)[0].value = "just Linh";
+      const asked = async () => {
+        click(containing("button", "⚙")[0]);
+        await waitFor("the drawer", () => drawer().style.visibility === "visible");
+        const log = text(drawer().querySelector("[data-bc-reqlog]"));
+        click(containing("button", "×", drawer())[0]);
+        return [+/^(\d+) requests/.exec(log)[1], log];
+      };
+
+      // The session ends: every request is redirected to the sign-in page.
+      // The new group has to look Linh up, and asks Banner until it notices.
+      await fetch("/throttle?after=0&count=1000");
+      click(byText("button", "Create group", card));
+      await waitFor("the signed-out message", () => /^Banner has signed you out/.test(status()), 12000);
+      const [n1, log1] = await asked();
+      if (!/signed out/.test(log1)) return "not in the log: " + log1;
+      await new Promise((r) => setTimeout(r, 1500));
+      const [n2] = await asked();
+      if (n2 > n1 + 6) return "went on asking: " + n1 + " then " + n2;
+
+      // Signed in again, a click tries once more, and loads.
+      await fetch("/throttle?after=0&count=0");
+      click(sectionRows().filter((r) => /PHYS 101/.test(text(r)))[0]);
+      await waitFor("PHYS 101", () => /^3 students/.test(status()), 12000);
+      return true;
+    """),
+
     ("Settings keeps a log of requests to Banner, and a view says when Banner gave trouble", r"""
       await openFall101();
       // As in the check above: no photo left in flight to meet the pushback.
@@ -1977,7 +2012,7 @@ CHECKS = [
       click(gear);
       await waitFor("the drawer", () => drawer().style.visibility === "visible");
       const l = log();
-      if (!/First trouble: a web page for registrationHistory\/fetchRegistrationHistory, at request (\d+)/.test(l))
+      if (!/First trouble: a web page for registrationHistory\/fetchRegistrationHistory( after a redirect)?, at request (\d+)/.test(l))
         return "no first trouble: " + l;
       if (!/Trouble by request: #\d+ a web page \(registrationHistory, [\d.]+ s\)/.test(l)) return "no list: " + l;
       if (!/registrationHistory\/fetchRegistrationHistory: \d+ asked, \d+ data, 1 pages/.test(l))
@@ -2271,6 +2306,13 @@ CHECKS = [
       await waitFor("everyone's registrar GPA", () =>
         col() === "Jane A Doe 3.42|Mary-Jo O'Brien None on file|John Smith 2.87", 12000);
       await waitFor("the button to go", () => !main().querySelector("[data-bc-hostfetch]"));
+      // The student host's requests are in the log, apart from this page's.
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      const log = text(drawer().querySelector("[data-bc-reqlog]"));
+      if (!/Student Self-Service, through the Banner Plus tab there: \d+ requests for \d+ answers/.test(log))
+        return "the student host isn't in the log: " + log;
+      click(containing("button", "×", drawer())[0]);
       const th = byText("th", "GPA", main());
       if (!/registrar/i.test(th.title)) return "heading tooltip: " + th.title;
       click(th);

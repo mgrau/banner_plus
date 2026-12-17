@@ -479,8 +479,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.server.throttle_count -= 1
         if self.server.throttle_count <= 0:
             self.server.throttle_after = None
-        self.send_blob(b"<!DOCTYPE html><html><head><title>Sign In</title></head>"
-                       b"<body></body></html>", "text/html; charset=utf-8")
+        # As Banner does once a session has ended: a redirect to the sign-in
+        # page, which fetch follows, so the console sees a page that came
+        # after a redirect.
+        self.send_response(302)
+        self.send_header("Location", "/sso/sign-in")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
         return True
 
     def send_json(self, obj, code=200):
@@ -544,6 +549,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # off at the wire, not merely invisible.
         if u.path == "/hits":
             return self.send_json(sorted(self.server.hits))
+        if u.path == "/sso/sign-in":
+            return self.send_blob(SIGN_IN_PAGE, "text/html; charset=utf-8")
         # From here on, registration history is refused, the way an expired
         # session refuses it, so a check can see what the pane says.
         if u.path == "/refuse-history":
@@ -573,6 +580,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if u.path == "/throttle":
             self.server.throttle_after = int(q.get("after", "0"))
             self.server.throttle_count = int(q.get("count", "1"))
+            # count=0 turns it off: Banner signed in again.
+            if self.server.throttle_count <= 0:
+                self.server.throttle_after = None
             self.server.throttle_family = q.get("family", "")
             return self.send_json(True)
         # From here on, a history answer names its student only by name, with

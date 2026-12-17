@@ -43,13 +43,40 @@ function fetchSlot() {
   if (reqLog.inFlight < FETCH_AT_ONCE) return Promise.resolve();
   return new Promise(function (go) { fetchWaiting.push(go); });
 }
-function fetchDone() {
-  reqLog.inFlight--;
+// unsent: the slot was handed over but no request went out, so none ended.
+function fetchDone(unsent) {
+  if (!unsent) reqLog.inFlight--;
   if (fetchWaiting.length && reqLog.inFlight < FETCH_AT_ONCE) fetchWaiting.shift()();
 }
 
+/* Signed out. Once a session ends, Banner answers every request with its
+ * sign-in page, after a redirect. A tab that went on asking sent 972 searches
+ * for a group of 81 to that page, and, since none of those routes had ever
+ * answered with data, counted every one as data. So after SIGNED_OUT_AFTER
+ * such answers in a row, with no data between, the console stops asking:
+ * every request fails at once with SIGNED_OUT, and nothing reaches Banner,
+ * until a class or group is clicked again (newView), which lets one more
+ * try through. */
+var SIGNED_OUT_AFTER = 4;
+var SIGNED_OUT = "Banner has signed you out. Sign in to Banner again, then click a class or group";
+var signedOut = { streak: 0, out: false, watchers: [] };
+
+function onSignedOut(fn) { signedOut.watchers.push(fn); }
+function trySignedIn() { signedOut.out = false; signedOut.streak = 0; }
+
+function signedOutError() {
+  var e = new Error(SIGNED_OUT);
+  e.page = true;
+  e.signedOut = true;
+  return e;
+}
+
 function bannerFetch(family, url, opts, wantPage) {
-  return fetchSlot().then(function () { return sendFetch(family, url, opts, wantPage); });
+  if (signedOut.out) return Promise.reject(signedOutError());
+  return fetchSlot().then(function () {
+    if (signedOut.out) { fetchDone(true); throw signedOutError(); }
+    return sendFetch(family, url, opts, wantPage);
+  });
 }
 
 function sendFetch(family, url, opts, wantPage) {
@@ -107,10 +134,20 @@ function rateReport(now) {
 
 function noteAnswer(family, r, wantPage, n) {
   var L = reqLog, f = L.byFam[family], why = pushback(family, r, wantPage);
+  var html = r.ok && !wantPage && /text\/html/i.test(r.headers.get("content-type") || "");
   if (r.redirected) f.redirected++;
   if (!r.ok) f.refused[r.status] = (f.refused[r.status] || 0) + 1;
-  else if (why) f.pages++;
+  // A page is a page, whether or not its route has answered with data yet.
+  else if (why || html) f.pages++;
   else f.data++;
+  if (html && r.redirected) {
+    if (++signedOut.streak >= SIGNED_OUT_AFTER && !signedOut.out) {
+      signedOut.out = true;
+      noteTrouble(family, "signed out", n, true);
+      console.warn("[console] " + SIGNED_OUT + ". Stopped asking " + rateReport(Date.now()));
+      signedOut.watchers.forEach(function (fn) { try { fn(); } catch (e) {} });
+    }
+  } else if (r.ok && !html) signedOut.streak = 0;
   if (why) { noteTrouble(family, why, n, r.redirected); return; }
   if (L.since && r.ok) {
     if (L.episodes <= 5)
@@ -135,6 +172,20 @@ function noteTrouble(family, why, n, redirected) {
   if (++L.episodes <= 5)
     console.warn("[console] Banner pushed back (" + why + " for " + family + ")" +
       (redirected ? " after a redirect" : "") + " " + rateReport(now));
+}
+
+/* The student host's requests, made by the Banner Plus tab there for this
+ * console (65-bridge). They are not this page's, so they are counted apart;
+ * but they share the user's Banner sign-in, so a log of one without the other
+ * would hide half of what Banner saw. A bridge from before answers said how
+ * many they cost counts its answers only. */
+var hostLog = { answers: 0, failed: 0, made: 0, unknown: 0 };
+
+function noteBridgeAnswer(m) {
+  hostLog.answers++;
+  if (!m.ok) hostLog.failed++;
+  if (typeof m.made === "number") hostLog.made += m.made;
+  else hostLog.unknown++;
 }
 
 /* The first trouble after request n, for the status line of a view that
@@ -162,6 +213,11 @@ function requestReport() {
       return "#" + t.n + " " + t.why + " (" + t.family.split("/")[0] + ", " + secs(t.at) + ")";
     }).join("; ") + (L.trouble.length > 12 ? "; …" : "") + ".");
   }
+  if (hostLog.answers)
+    out.push("Student Self-Service, through the Banner Plus tab there: " + hostLog.made +
+      " requests for " + hostLog.answers + " answers" +
+      (hostLog.unknown ? " (" + hostLog.unknown + " from an older tab, not counted)" : "") +
+      (hostLog.failed ? ", " + hostLog.failed + " failed" : "") + ".");
   out.push("By route:");
   Object.keys(L.byFam).sort().forEach(function (k) {
     var f = L.byFam[k], bits = [f.asked + " asked", f.data + " data"];
