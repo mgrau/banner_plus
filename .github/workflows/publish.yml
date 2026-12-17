@@ -57,12 +57,14 @@ jobs:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}
         run: python3 test/run.py
 
-  deploy:
+  # Built in one job and deployed in another. In one job, deploy-pages asked
+  # for the upload milliseconds after it finished and GitHub said there was
+  # none, and re-running the failed job then uploaded a second copy, which
+  # deploy-pages refuses. Apart, the deploy starts after GitHub has caught up,
+  # and a failed deploy can be re-run on its own.
+  build:
     needs: test
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,6 +96,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
 
