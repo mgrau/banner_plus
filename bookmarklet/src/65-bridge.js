@@ -189,6 +189,11 @@ function bridgeNotify() {
 function listenForBridge() {
   bridgeLink = bridgeLine(studentHost, function (m, via) {
     if (m.kind === "hello") {
+      /* A regular bridge, and this console the testing build: ask it to move
+       * to testing rather than connect, since it may not answer what this
+       * build asks. One from before bridges said which build they are says
+       * nothing, and is connected as before. */
+      if (TESTING && m.testing === false) { via.send({ kind: "switch", to: m.from }); return; }
       // The first bridge to say hello is the one asked, until it goes.
       if (!bridgeReady()) bridgePeer = { id: m.from, send: via.send, win: via.win };
       if (m.from !== bridgePeer.id) return;
@@ -413,7 +418,7 @@ function serveBridge() {
    * nothing has to be switched back to. */
   var consoles = {};
   var opened = null, looking = true;
-  var answered = 0, queue = Promise.resolve(), beat = null, line;
+  var answered = 0, queue = Promise.resolve(), beat = null, line, switching = false;
 
   function connected() {
     return Object.keys(consoles).some(function (id) {
@@ -453,9 +458,9 @@ function serveBridge() {
   // To every console this tab can reach: through the hub, and directly to the
   // tabs it holds, which the hub may not reach.
   function everywhere(kind) {
-    line.hub({ kind: kind });
+    line.hub({ kind: kind, testing: TESTING });
     [window.opener, opened].forEach(function (w) {
-      if (w && !w.closed) line.direct(w)({ kind: kind });
+      if (w && !w.closed) line.direct(w)({ kind: kind, testing: TESTING });
     });
   }
   function hello() { everywhere("hello"); draw(); }
@@ -491,7 +496,20 @@ function serveBridge() {
   line = bridgeLine(function () { return faculty; }, function (m, via) {
     if (m.kind === "ack") { consoles[m.from] = via; looking = false; draw(); return; }
     // A console starting up: answer now, not at the next beat.
-    if (m.kind === "ping") { via.send({ kind: "hello", to: m.from }); return; }
+    if (m.kind === "ping") { via.send({ kind: "hello", to: m.from, testing: TESTING }); return; }
+    /* A testing console, and this the regular build. Testing can ask what
+     * the regular build doesn't answer yet (degrees did), and the testing
+     * switch is remembered per site, so this tab never heard of it. It moves
+     * to testing, as the Settings switch moves a console, and is one way, as
+     * that is. Only a Faculty Self-Service tab gets this far: see bridgeLine. */
+    if (m.kind === "switch") {
+      if (TESTING || switching) return;
+      switching = true;
+      try { localStorage.setItem(CHANNEL_KEY, "testing"); } catch (e) {}
+      stop();
+      loadBuild(true);
+      return;
+    }
     if (m.kind === "bye") { delete consoles[m.from]; draw(); return; }
     if (m.kind === "ask") {
       // At once, so the console can tell a slow Banner from a closed tab.

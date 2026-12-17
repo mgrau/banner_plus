@@ -2263,6 +2263,26 @@ CHECKS = [
       return true;
     """),
 
+    ("a testing console moves a regular bridge to testing before asking it anything", r"""
+      await booted();
+      const row = await waitFor("the testing switch", () =>
+        containing("label", "Use the testing version", drawer())[0]);
+      const first = app();
+      row.querySelector("input").click();
+      await waitFor("the testing build", () => app() !== first && /TESTING/.test(text(app().children[0])));
+      await openFall101();
+      click($$("img", main())[0].parentNode);                  // Jane
+      const box = await waitFor("the GPA box", () => byText("button", "Fetch", rightPane()));
+      // The student tab Fetch opens has never been told about testing, so the
+      // bookmark there runs the regular build, which is told to move.
+      click(box);
+      await waitFor("Jane's registrar GPA", () => /3\.42/.test(text(rightPane())), 15000);
+      const hits = await (await fetch("/hits")).json();
+      if (!hits.includes("student:console.js")) return "the regular bridge never ran: " + hits.join(", ");
+      if (!hits.includes("student:testing:console.js")) return "the bridge didn't move to testing: " + hits.join(", ");
+      return true;
+    """),
+
     ("started on the student host, the bridge opens the console already connected", r"""
       // The stub's student page ran the bookmark first, and that opened this tab.
       if (!window.opener) return "this console wasn't opened by the bridge";

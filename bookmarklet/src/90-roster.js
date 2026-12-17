@@ -512,6 +512,18 @@ var colsOpen = false;
  * Fetch does. Hiding both columns, or opening another view, stops it. */
 var hostFetch = null;          // { done, total } while one runs
 var hostTried = {};            // uin: true, once asked this session
+var hostErrors = {};           // uin: why the last ask failed
+
+/* What the status line says when asks failed. A bridge from before the
+ * question existed answers "not something the bridge answers", and the way
+ * out is a newer one in that tab, which a bare "couldn't fetch" never said. */
+function hostTrouble(n, why) {
+  var msg = n + " couldn't be fetched from Student Self-Service";
+  if (/not something the bridge answers/.test(why))
+    return msg + ": the Banner Plus tab there is an older version. Put it on the " +
+      "testing version (click the testing bookmark in that tab), and Fetch again";
+  return msg + (why ? ": " + why : "");
+}
 
 function hostColumns() { return !colIsHidden("gpa") || !colIsHidden("degree"); }
 
@@ -536,10 +548,12 @@ function hostFetchRun(need) {
     return p.then(function () {
       if (mine !== viewSeq || !bridgeReady() || !hostColumns()) return;
       var jobs = Promise.resolve();
+      function failed(e) { hostErrors[s.uin] = String((e && e.message) || e); }
+      delete hostErrors[s.uin];
       if (!colIsHidden("degree") && !degreesKnown[s.uin])
-        jobs = jobs.then(function () { return fetchDegrees(s, term); }).catch(function () {});
+        jobs = jobs.then(function () { return fetchDegrees(s, term); }).catch(failed);
       if (!colIsHidden("gpa") && !gpaKnown[s.uin])
-        jobs = jobs.then(function () { return fetchOfficialGPA(s, term); }).catch(function () {});
+        jobs = jobs.then(function () { return fetchOfficialGPA(s, term); }).catch(failed);
       return jobs.then(function () {
         hostFetch.done = ++done;
         if (mine === viewSeq && S.table) redrawKeepingPlace();
@@ -547,7 +561,10 @@ function hostFetchRun(need) {
     });
   }, Promise.resolve()).then(function () {
     hostFetch = null;
-    if (mine === viewSeq && S.table) redrawKeepingPlace();
+    if (mine !== viewSeq) return;
+    if (S.table) redrawKeepingPlace();
+    var bad = need.filter(function (s) { return hostErrors[s.uin]; });
+    if (bad.length) idle(hostTrouble(bad.length, hostErrors[bad[0].uin]));
   });
 }
 
@@ -1016,6 +1033,7 @@ function tableColumns() {
         return hostTried[s.uin] ? (hostFetch ? "…" : "Couldn't fetch") : "";
       },
       paint: function (s, td) {
+        if (s.uin && hostErrors[s.uin] && !gpaKnown[s.uin]) td.title = hostErrors[s.uin];
         if (s.uin && gpaKnown[s.uin] && registrarGPA(s) !== null) {
           td.style.fontVariantNumeric = "tabular-nums";
           return;
@@ -1043,6 +1061,7 @@ function tableColumns() {
       paint: function (s, td) {
         var g = s.uin && degreesKnown[s.uin];
         if (!g || !g.degrees.length) td.style.color = "#6b7280";
+        if (!g && s.uin && hostErrors[s.uin]) td.title = hostErrors[s.uin];
       } },
     { key: "email", label: "Email", get: function (s) { return s.email || ""; } }
   ];
