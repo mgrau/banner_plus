@@ -284,6 +284,21 @@ function semestersHere(admit, termCode) {
   var n = termNumber(t) - termNumber(a);
   return n < 0 ? null : n;
 }
+/* Where a student's time here is counted from. The admit term, where there
+ * is one; Banner gives it through curriculum, and that only for a student in
+ * a section you teach. Otherwise the first fall, spring or summer on their
+ * registration record, which is the admit term for most students. A student
+ * who took a course here before being admitted counts from that course. */
+function startTerm(s) {
+  if (s.admit) return s.admit;
+  var first = null;
+  (s.history || []).forEach(function (c) {
+    var t = termOfCode(c.termCode);
+    if (t && (!first || termNumber(t) < termNumber(first))) first = t;
+  });
+  return first ? first.season + " " + first.year : "";
+}
+
 function yearHere(semesters) {
   return semesters == null ? null : Math.floor(semesters / TERMS_A_YEAR) + 1;
 }
@@ -323,7 +338,7 @@ var FILTER_FIELDS = [
     hint: "Counted from the admit term to the term shown, three terms to a " +
           "year with the summer: under 3 terms here is year 1, under 6 is year 2.",
     values: function (s, termCode) {
-      var y = yearHere(semestersHere(s.admit, termCode));
+      var y = yearHere(semestersHere(startTerm(s), termCode));
       return [y ? yearLabel(y) : UNKNOWN];
     },
     // By the number, so Year 10 follows Year 9, and Unknown goes last.
@@ -507,7 +522,7 @@ function coursesTaken(students) {
 function hereTally(students, termCode, byYear) {
   var at = {}, lo = Infinity, hi = -Infinity, unknown = [], bars = [];
   students.forEach(function (s) {
-    var n = semestersHere(s.admit, termCode);
+    var n = semestersHere(startTerm(s), termCode);
     if (n == null) { unknown.push(s); return; }
     var v = byYear ? yearHere(n) : n;
     (at[v] = at[v] || []).push(s);

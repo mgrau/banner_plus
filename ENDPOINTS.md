@@ -287,8 +287,20 @@ place of a record was titled "Redirect". Loading the same group at 100, 200
 and then 400 students in one tab came to about 3,500 requests in 210 seconds,
 with 766 in the busiest 10 seconds and 12 at once, and every route answered
 with data throughout: no 429, no 5xx, no page. So neither that rate nor that
-total is the limit. Until the limit is found, a group loads only its first 100
-students (`groupCap` in `60-groups.js`, set in Settings).
+total is the limit.
+
+Another tab went to 5,218 requests over 419 seconds. The first trouble was at
+request 3,780, 372 seconds in: an HTTP 500 from
+`studentPagesCommonSearch/searchResults`, and then a redirected web page for
+nearly every route, the session over. The minute before it had seen 2,064
+requests, the busiest 10 seconds 844, and 12 at once. A total near 3,700 to
+3,800 a session fits all three runs (the 739 group was about five requests a
+student); so does a rate limit. Either way the answer is fewer requests:
+a group's students are kept for the session and never asked about twice
+(`groupStudent` in `30-banner.js`), a big view fetches photos only as they
+come into sight, and no more than six requests are out at once, whoever asks
+(`FETCH_AT_ONCE` in `20-api.js`). Until the limit is found, a group also loads
+only its first 100 students (`groupCap` in `60-groups.js`, set in Settings).
 
 ### Meeting times
 

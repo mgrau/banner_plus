@@ -398,6 +398,47 @@ function lookupByUIN(uin, term) {
   });
 }
 
+/* A group's students, kept for the session, one object per student and term.
+ * Opening a group again, or more of it, or beside a class, asks Banner nothing
+ * it has already answered: the search, the photo, the contact card and the
+ * history all stay on the object. A group of 739 opened at growing limits
+ * made about 1,500 searches and as many photo requests, and Banner ended the
+ * session near the 3,800th request. Keyed by term, since the search is.
+ *
+ * A student is drawn at once, from the UIN and the name the group remembers,
+ * and filled in as Banner answers; see fillIn in 120-load. found is null
+ * until the search has answered, then whether it found them. */
+var groupKnown = {};
+
+function groupStudent(uin, term, name) {
+  var k = term + ":" + String(uin).replace(/^0+/, "");
+  return groupKnown[k] || (groupKnown[k] = {
+    key: "uin:" + k, uin: String(uin), xyz: null, raw: "", name: name || String(uin),
+    majors: ["—"], college: "", admit: "", standing: "", confidential: false,
+    email: "", crn: null, term: String(term), photo: null, history: null,
+    fromGroup: true, found: null });
+}
+
+// The search, once: it gives the record handle that history is asked with.
+function findStudent(s) {
+  if (s.found !== null) return Promise.resolve(s.found);
+  if (s.finding) return s.finding;
+  s.finding = lookupByUIN(s.uin, s.term).then(function (r) {
+    s.xyz = r.xyz; s.raw = r.raw;
+    if (r.name) s.name = r.name;
+    s.found = true; s.finding = null;
+    return true;
+  }, function (e) {
+    s.finding = null;
+    // Not found is an answer. Anything else may not be, so it is asked again
+    // the next time the group opens.
+    if (/not found/.test(e.message)) s.found = false;
+    if (DEBUG) console.warn("[console] lookup: " + e.message);
+    return false;
+  });
+  return s.finding;
+}
+
 /* Majors, college and admit term for a student who did not come from a roster.
  * A roster row carries its own curriculum; a search result carries a name and
  * a record handle and nothing else, which is why a pasted group showed blank

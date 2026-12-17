@@ -33,7 +33,26 @@ var base = location.origin + "/" + APP;
 var reqLog = { times: [], fams: [], n: 0, inFlight: 0, peakInFlight: 0,
                since: null, episodes: 0, byFam: {}, trouble: [], first: null };
 
+/* At most this many requests to Banner at once, whoever asks. Each caller's
+ * pool kept its own six, so a group's searches, contact cards and photos
+ * together had twelve out at a time, and a session that ended had just seen
+ * two thousand requests in a minute. The rest wait their turn here. */
+var FETCH_AT_ONCE = 6, fetchWaiting = [];
+
+function fetchSlot() {
+  if (reqLog.inFlight < FETCH_AT_ONCE) return Promise.resolve();
+  return new Promise(function (go) { fetchWaiting.push(go); });
+}
+function fetchDone() {
+  reqLog.inFlight--;
+  if (fetchWaiting.length && reqLog.inFlight < FETCH_AT_ONCE) fetchWaiting.shift()();
+}
+
 function bannerFetch(family, url, opts, wantPage) {
+  return fetchSlot().then(function () { return sendFetch(family, url, opts, wantPage); });
+}
+
+function sendFetch(family, url, opts, wantPage) {
   var L = reqLog, n = ++L.n;
   if (L.times.length < 50000) { L.times.push(Date.now()); L.fams.push(family); }
   if (++L.inFlight > L.peakInFlight) L.peakInFlight = L.inFlight;
@@ -41,11 +60,11 @@ function bannerFetch(family, url, opts, wantPage) {
     { asked: 0, data: 0, pages: 0, refused: {}, redirected: 0, lost: 0 });
   f.asked++;
   return fetch(url, opts).then(function (r) {
-    L.inFlight--;
+    fetchDone();
     noteAnswer(family, r, wantPage, n);
     return r;
   }, function (e) {
-    L.inFlight--;
+    fetchDone();
     f.lost++;
     // A redirect to a sign-in page on another host is refused by the browser
     // before Banner's answer is seen, so a session that ends can look like
