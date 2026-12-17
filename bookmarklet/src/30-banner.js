@@ -537,6 +537,17 @@ function fetchOfficialGPA(s, term) {
   });
 }
 
+/* The registrar's overall GPA, as a number, if the bridge has already given
+ * it: the headline figure, or the Overall row when there is no headline. Null
+ * when it hasn't been asked, so a caller can fall back to its own estimate. */
+function registrarGPA(s) {
+  var g = s && s.uin && gpaKnown[s.uin];
+  if (!g) return null;
+  var head = g.overall || g.rows.filter(function (r) { return /^overall$/i.test(r.type); })[0];
+  var v = head ? parseFloat(head.gpa) : NaN;
+  return isFinite(v) ? v : null;
+}
+
 /* The student's advisors, off their profile page through the bridge: name,
  * kind and email, the email empty where the faculty card would not say. */
 var advisorsKnown = {};

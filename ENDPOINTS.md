@@ -278,7 +278,7 @@ with data. A 401 or 403 is not: `studentDetails/curriculum` refuses student by
 student (see above), and that is its answer, not pushback. The same
 log, with every route's answers counted and the first trouble's request
 number, is in Settings under **Requests to Banner**, with a Copy button, so it
-can be read without DevTools. The stub's `/throttle?after=&count=` mode turns
+can be read without DevTools. The stub's `/throttle?after=&count=&family=` mode turns
 requests away like this.
 
 What is known so far: a group of 81 loads, and one of 739 has ended the

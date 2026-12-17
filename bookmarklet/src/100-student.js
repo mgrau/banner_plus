@@ -224,6 +224,8 @@ function drawOfficialGPA(box, s) {
   box.appendChild(body);
   fetchOfficialGPA(s, curTerm()).then(function (g) {
     if (!box.contains(body)) return;
+    // The table's GPA column now has the registrar's figure for this student.
+    if (S.table && !colIsHidden("gpa")) renderMain();
     body.innerHTML = "";
     body.style.color = "#16191f";
     body.style.fontSize = "12px";
