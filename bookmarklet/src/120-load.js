@@ -124,6 +124,7 @@ function setStudents(list, label, source, emptyMessage) {
     .then(function () {
       var msg = list.length + " students";
       if (source.overlap) msg += " · " + source.overlap + " in more than one";
+      if (source.skipped) msg += " · " + source.skipped + " more past the group limit in Settings";
       if (photoDiag.tried && !photoDiag.ok) {
         msg += " · no photos (HTTP " + photoDiag.lastStatus + ", " +
                (photoDiag.lastType || "no content-type") + ")";
@@ -135,7 +136,7 @@ function setStudents(list, label, source, emptyMessage) {
       if (photoDiag.noId)
         msg += " · " + photoDiag.noId + " with no ID";
       if (note) msg += " · " + note;
-      idle(msg);
+      idle(msg + troubleNote());
     });
 }
 
@@ -231,6 +232,17 @@ function takeCarry(list) {
  * whichever finished last would otherwise be the one left on screen. */
 var viewSeq = 0;
 
+/* The request a view began at, so its status line can say if Banner gave
+ * trouble while it loaded: a reader who doesn't open the console still learns
+ * that something went wrong, and where to look. */
+var viewFrom = 0;
+function newView() { viewFrom = reqLog.n; return ++viewSeq; }
+
+function troubleNote() {
+  var t = troubleSince(viewFrom);
+  return t ? " · Banner gave trouble from request " + t.n + " (" + t.why + "): Settings has the log" : "";
+}
+
 function openView(parts) {
   if (!parts.length) {
     viewSeq++;
@@ -249,14 +261,14 @@ function openView(parts) {
 
 function openSection(sec) {
   taskBegin("Loading roster…");
-  var part = sectionPart(sec), mine = ++viewSeq;
+  var part = sectionPart(sec), mine = newView();
   S.activeTerm = part.term;
   S.activeLabel = part.termLabel;
   fetchRoster(S.activeTerm, sec.crn).then(function (list) {
     if (mine !== viewSeq) return;
     setStudents(list, part.label, part);
   }).catch(function (e) {
-    idle("Roster failed: " + (e.message || e));
+    idle("Roster failed: " + (e.message || e) + troubleNote());
   });
 }
 
@@ -275,7 +287,8 @@ function groupTerm() {
 /* A group's UINs, turned into students. Quiet when onProg is absent, which is
  * how a group loads as one part of a larger view: the view owns the bar. */
 function groupStudents(grp, onProg) {
-  var uinList = groupUins(grp);
+  var all = groupUins(grp), cap = groupCap();
+  var uinList = cap && all.length > cap ? all.slice(0, cap) : all;
   if (!uinList.length) return Promise.resolve([]);
   if (onProg) {
     taskBegin("Resolving " + uinList.length + " UIN" + (uinList.length === 1 ? "" : "s") + "…");
@@ -314,6 +327,8 @@ function groupStudents(grp, onProg) {
         });
         if (DEBUG) console.log("[console] group: " + list.filter(function (s) {
           return s.crn; }).length + "/" + list.length + " have a CRN this term");
+        // Carried on the list, so a view of several parts can add them up.
+        list.skipped = all.length - uinList.length;
         return list;
       });
     });
@@ -321,7 +336,7 @@ function groupStudents(grp, onProg) {
 
 function openGroup(grp) {
   groupTerm();
-  var part = groupPart(grp), mine = ++viewSeq;
+  var part = groupPart(grp), mine = newView();
   if (!groupUins(grp).length) {
     // Select it anyway: an empty group still needs to be the highlighted drop
     // target, or there is nowhere to drag the first student to.
@@ -330,7 +345,8 @@ function openGroup(grp) {
   }
   groupStudents(grp, true).then(function (list) {
     if (mine !== viewSeq) return;
-    if (!list.length) { idle("No students resolved."); return; }
+    if (!list.length) { idle("No students resolved." + troubleNote()); return; }
+    part.skipped = list.skipped;
     setStudents(list, grp.name, part);
   });
 }
@@ -357,7 +373,7 @@ function openSeveral(parts) {
   if (firstSec) { S.activeTerm = firstSec.term; S.activeLabel = firstSec.termLabel; }
   else groupTerm();
 
-  var mine = ++viewSeq;
+  var mine = newView();
   taskBegin("Loading " + parts.length + " rosters…");
   var order = parts.filter(function (p) { return p.kind === "section"; })
     .concat(parts.filter(function (p) { return p.kind === "group"; }));
@@ -368,8 +384,9 @@ function openSeveral(parts) {
     return g ? groupStudents(g).catch(function () { return []; }) : Promise.resolve([]);
   }, function (d, t) { prog("Rosters… " + d + "/" + t, d, t); }).then(function (lists) {
     if (mine !== viewSeq) return;
-    var seen = {}, merged = [], rows = 0;
+    var seen = {}, merged = [], rows = 0, skipped = 0;
     (lists || []).forEach(function (l, i) {
+      skipped += (l && l.skipped) || 0;
       (l || []).forEach(function (s) {
         var k = String(s.uin || "").replace(/^0+/, "") || "key:" + s.key;
         rows++;
@@ -385,7 +402,7 @@ function openSeveral(parts) {
     var label = parts.map(function (p) { return p.label; }).join(" + ");
     if (label.length > 48) label = parts.length + " classes and groups";
     var both = rows - merged.length;
-    setStudents(merged, label, { kind: "multi", parts: parts, overlap: both },
+    setStudents(merged, label, { kind: "multi", parts: parts, overlap: both, skipped: skipped },
                 "nobody in " + label);
   });
 }

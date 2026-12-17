@@ -211,6 +211,15 @@ An Excel workbook has to be saved as CSV first. Excel drops a UIN's leading
 zeros when it saves a CSV; the console puts them back when it has UINs of its
 own to measure by (a class open, or a group already made), and says that it did.
 
+A group loads at most its first 100 students, in the order they were added,
+and the status line says how many it left out. Each student costs Banner about
+five requests, and a group of several hundred has ended the Banner session
+partway through. The limit is **Largest group to load** in Settings; 0 loads
+everyone. Settings also keeps a log of the requests made to Banner: how many,
+how fast, and when Banner first turned one away. It names routes and counts,
+never students. **Copy** puts it on the clipboard for a bug report, and a view
+that met trouble while it loaded says so in the status line.
+
 **Printable sheets**: a photo roster (the printer icon) with names, UINs and colour-coded majors —
 five faces across by default, on a slider in settings, because how big a face
 has to be to be recognised is a judgement about your room — and a free-time
