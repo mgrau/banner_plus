@@ -359,7 +359,7 @@ CHECKS = [
       // Hide Email; it stays hidden across a redraw, and comes back.
       box("Email").click();
       await waitFor("Email gone", () => !heads().includes("Email"));
-      if (!byText("button", "Columns · 3 hidden", main())) return "the button doesn't count it: " + text(columnsButton());
+      if (!byText("button", "Columns · 4 hidden", main())) return "the button doesn't count it: " + text(columnsButton());
       click(byText("button", "Photos", main()));
       click(byText("button", "Table", main()));
       await waitFor("table", () => main().querySelector("table"));
@@ -726,12 +726,12 @@ CHECKS = [
         return $$("tr", main()).slice(1).map((r) => text(r.children[2].querySelector("b")) + " " + text(r.children[i])).join("|");
       };
       // Year is shown, as a number; Semesters starts hidden, a tick away in
-      // Columns, as GPA does.
+      // Columns, as GPA and Degree do.
       if (heads().indexOf("Semesters") > -1) return "Semesters is shown before anyone asked for it";
-      if (!byText("button", "Columns · 2 hidden", main())) return "Columns does not count it hidden: " + text(columnsButton());
+      if (!byText("button", "Columns · 3 hidden", main())) return "Columns does not count it hidden: " + text(columnsButton());
       // Fall 2026: Jane came in Fall 2024, John in Summer 2024, Mary-Jo in Spring 2025.
       if (col("Year") !== "Jane A Doe 3|Mary-Jo O'Brien 2|John Smith 3") return "years: " + col("Year");
-      click(byText("button", "Columns · 2 hidden", main()));
+      click(byText("button", "Columns · 3 hidden", main()));
       const semBox = await waitFor("Semesters in Columns", () =>
         main().querySelector('[data-bc-col="semesters"] input'));
       if (semBox.checked) return "Semesters is ticked in Columns while hidden";
@@ -2209,6 +2209,60 @@ CHECKS = [
       if (!/registrar/i.test(th.title)) return "heading tooltip: " + th.title;
       click(th);
       await waitFor("sorted, highest first", () => /^Jane A Doe 3\.42\|.*John Smith ≈3\.00/.test(col()));
+      return true;
+    """),
+
+    ("degrees awarded come off the student's profile, in the pane and a column fetched for everyone", r"""
+      await openFall101();
+      const card = (re) => $$("img", main()).filter((i) => re.test(text(i.parentNode)))[0].parentNode;
+      click(card(/John Smith/));
+      const head = await waitFor("the registrar's GPA box", () => byText("div", "Registrar's GPA", rightPane()));
+      const deg = () => rightPane().querySelector("[data-bc-degrees]");
+      if (text(deg())) return "a degree before the bridge: " + text(deg());
+      click(byText("button", "Fetch", head.parentNode));
+      await waitFor("John's degree", () => text(deg()) === "Degree: Bachelor of Science, Spring 2026", 10000);
+      if (deg().children[0].title !== "Awarded 05/15/2026") return "the date: " + deg().children[0].title;
+
+      click(byText("button", "Table", main()));
+      await waitFor("table", () => main().querySelector("table"));
+      const heads = () => $$("th", main()).map((h) => text(h).replace(/[▲▼]\s*$/, "").trim());
+      const col = () => {
+        const i = heads().indexOf("Degree");
+        return i < 0 ? "" : $$("tr", main()).slice(1).map((r) =>
+          text(r.children[2].querySelector("b")) + ": " + text(r.children[i])).join("|");
+      };
+      if (heads().indexOf("Degree") > -1) return "Degree is shown before anyone asked for it";
+      if (main().querySelector("[data-bc-hostfetch]")) return "Fetch is offered with neither column shown";
+      click(columnsButton());
+      const box = await waitFor("Degree in Columns", () => main().querySelector('[data-bc-col="degree"] input'));
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+      click(columnsButton());
+      await waitFor("John's degree in the table", () => /John Smith: Bachelor of Science, Spring 2026/.test(col()));
+      const fetchAll = await waitFor("Fetch for the rest", () => main().querySelector("[data-bc-hostfetch]"));
+      if (text(fetchAll) !== "Fetch degrees (2)") return "the button reads " + text(fetchAll);
+      click(fetchAll);
+      await waitFor("everyone's", () => col() ===
+        "Jane A Doe: None|Mary-Jo O'Brien: None yet · applied: Active(1)|John Smith: Bachelor of Science, Spring 2026", 10000);
+      await waitFor("the button to go", () => !main().querySelector("[data-bc-hostfetch]"));
+
+      // With GPA shown too, the button asks for the GPAs not yet fetched:
+      // John's came with the pane.
+      click(columnsButton());
+      const gbox = await waitFor("GPA in Columns", () => main().querySelector('[data-bc-col="gpa"] input'));
+      gbox.checked = true;
+      gbox.dispatchEvent(new Event("change"));
+      click(columnsButton());
+      const gpaAll = await waitFor("Fetch GPA", () => main().querySelector("[data-bc-hostfetch]"));
+      if (text(gpaAll) !== "Fetch GPA (2)") return "the button reads " + text(gpaAll);
+      click(gpaAll);
+      const gcol = () => { const i = heads().indexOf("GPA");
+        return $$("tr", main()).slice(1).map((r) => text(r.children[i])).join("|"); };
+      await waitFor("Jane's registrar GPA", () => /^3\.42\|/.test(gcol()), 10000);
+
+      // Mary-Jo's pane says she has applied.
+      click(containing("tr", "Mary-Jo", main())[0]);
+      await waitFor("her application", () => deg() && text(deg()) === "Graduation application: Active(1)", 10000);
       return true;
     """),
 

@@ -86,7 +86,7 @@ var BRIDGE_HEARD = 4000;     // how long a bridge has to say it has the question
 // What the bridge will ask the student host for, by name. Paths as
 // ENDPOINTS.md records them. The rest are read off the profile page itself.
 var BRIDGE_ASKS = { gpa: "studentProfile/viewGPAHoursList" };
-var BRIDGE_READS = { advisors: advisorsIn };
+var BRIDGE_READS = { advisors: advisorsIn, degrees: degreesIn };
 
 // Where the bridge opens the console when it finds none open: the class
 // list, where people usually start it.
@@ -349,6 +349,29 @@ function advisorsIn(doc) {
       }, function () {});
     });
   }, Promise.resolve()).then(function () { return out; });
+}
+
+/* The Graduation Information section of the profile: a heading,
+ * #gradInformation, then a div.row per fact, each a strong label and a span.
+ * An "Awarded Degree:" row starts a degree, and the "Term:" and "Date:" rows
+ * after it are that degree's. "Graduation Applications:" is kept as its text,
+ * as in "Active(1)". found says whether the section was there at all, so the
+ * console can tell "no degree" from "couldn't read the page". */
+function degreesIn(doc) {
+  var head = doc && doc.getElementById("gradInformation");
+  var out = { found: !!head, degrees: [], applications: "" }, cur = null;
+  if (!head || !head.parentElement) return out;
+  function clean(n) { return n ? n.textContent.replace(/\s+/g, " ").trim() : ""; }
+  Array.prototype.forEach.call(head.parentElement.querySelectorAll(".row"), function (row) {
+    var key = clean(row.querySelector("strong")).replace(/:$/, "").toLowerCase();
+    var val = clean(row.querySelector("span"));
+    if (!key) return;
+    if (key === "awarded degree") { cur = { degree: val, term: "", date: "" }; out.degrees.push(cur); }
+    else if (key === "term" && cur) cur.term = val;
+    else if (key === "date" && cur) cur.date = val;
+    else if (/^graduation applications?$/.test(key)) out.applications = val;
+  });
+  return out;
 }
 
 function serveBridge() {

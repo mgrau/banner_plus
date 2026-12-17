@@ -320,8 +320,41 @@ function drawAdvisors(box, s) {
   }, function () {});
 }
 
+/* Degrees awarded, under the advisors, from the same profile page and so no
+ * further request. Shown only when there is something to say: a degree, or
+ * a graduation application on file. */
+var degreesShown = null;
+
+function degreeText(d) {
+  return d.degree + (d.term ? ", " + d.term : "");
+}
+
+function drawDegrees(box, s) {
+  box.innerHTML = "";
+  if (!s.uin || (!bridgeReady() && !degreesKnown[s.uin])) return;
+  fetchDegrees(s, curTerm()).then(function (g) {
+    if (!document.contains(box)) return;
+    box.innerHTML = "";
+    g.degrees.forEach(function (d) {
+      var r = el("div", { title: d.date ? "Awarded " + d.date : "" });
+      r.appendChild(el("span", { text: "Degree: ", style: { color: "#6b7280" } }));
+      r.appendChild(el("span", { text: degreeText(d), style: { fontWeight: "600" } }));
+      box.appendChild(r);
+    });
+    if (!g.degrees.length && g.applications && !/^none$/i.test(g.applications)) {
+      var r = el("div");
+      r.appendChild(el("span", { text: "Graduation application: ", style: { color: "#6b7280" } }));
+      r.appendChild(el("span", { text: g.applications }));
+      box.appendChild(r);
+    }
+    // The table's Degree column now has this student.
+    if (S.table && !colIsHidden("degree")) renderMain();
+  }, function () {});
+}
+
 // A tab connecting or going away redraws the boxes for whoever is on screen.
 onBridge(function () {
+  if (degreesShown && document.contains(degreesShown.box)) drawDegrees(degreesShown.box, degreesShown.s);
   if (gpaShown && document.contains(gpaShown.box)) drawOfficialGPA(gpaShown.box, gpaShown.s);
   if (advisorsShown && document.contains(advisorsShown.box))
     drawAdvisors(advisorsShown.box, advisorsShown.s);
@@ -395,6 +428,11 @@ function focusStudent(s) {
   facts.appendChild(adv);
   advisorsShown = { s: s, box: adv };
   drawAdvisors(adv, s);
+  var deg = el("div", { style: { gridColumn: "1 / -1" } });
+  deg.setAttribute("data-bc-degrees", "");
+  facts.appendChild(deg);
+  degreesShown = { s: s, box: deg };
+  drawDegrees(deg, s);
   if (s.confidential)
     facts.appendChild(el("div", { text: "Directory information confidential",
       style: { gridColumn: "1 / -1", color: "#b3261e", fontWeight: "600", marginTop: "2px" } }));

@@ -562,6 +562,26 @@ function fetchAdvisors(s, term) {
   });
 }
 
+/* The degrees Banner has awarded the student, off their profile page through
+ * the bridge: { found, degrees: [{degree, term, date}], applications }. found
+ * is false when the page had no Graduation Information section, which is not
+ * the same as having no degree. */
+var degreesKnown = {};
+
+function fetchDegrees(s, term) {
+  if (degreesKnown[s.uin]) return Promise.resolve(degreesKnown[s.uin]);
+  return bridgeAsk("degrees", s.uin, term).then(function (d) {
+    d = d || {};
+    degreesKnown[s.uin] = {
+      found: !!d.found, applications: String(d.applications || ""),
+      degrees: (d.degrees || []).map(function (x) {
+        return { degree: String(x.degree || ""), term: String(x.term || ""), date: String(x.date || "") };
+      }).filter(function (x) { return x.degree; })
+    };
+    return degreesKnown[s.uin];
+  });
+}
+
 /* Registration history, checked against the student it was asked for.
  *
  * The answer names its student in studentProfile.bannerId, and that is

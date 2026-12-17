@@ -307,7 +307,7 @@ def not_available_page(pages: str) -> str:
             f'<script src="{pages}/console.js"></script></body></html>')
 
 
-def student_page(pages: str) -> str:
+def student_page(pages: str, student_id: str = "") -> str:
     """Student Self-Service, as the bookmark finds it there. The console
     script stands in for the click, as it does in page(); the check does not
     load here, because checks run in the faculty tab."""
@@ -315,7 +315,7 @@ def student_page(pages: str) -> str:
             '<meta name="synchronizerToken" content="STUDENTTOKEN">'
             "<title>Student Profile</title></head>"
             '<body><h1>Banner (stub)</h1><div id="page">Student Profile</div>'
-            + ADVISORS_HTML +
+            + ADVISORS_HTML + grad_html(student_id) +
             f'<script src="{pages}/console.js"></script></body></html>')
 
 
@@ -331,6 +331,28 @@ ADVISORS_HTML = (
     '<a class="facultyLinkClass" href="#" data-id="77001" data-term="202610">Pat Q. RIVERA</a>'
     '</div></div></div>')
 ADVISOR_CARDS = {"77001": {"displayName": "Rivera, Pat Q", "email": "privera@odu.edu"}}
+
+
+# The Graduation Information section, laid out as the real profile page has
+# it, recorded as structure only: a heading, then a row per fact, a strong
+# label and a span. John has been awarded a degree; Mary-Jo has applied for
+# one; everyone else has neither.
+GRAD = {"01234568": {"applications": "Active(1)",
+                     "degrees": [("Bachelor of Science", "Spring 2026", "05/15/2026")]},
+        "01234569": {"applications": "Active(1)", "degrees": []}}
+
+
+def grad_html(student_id: str) -> str:
+    g = GRAD.get(student_id, {"applications": "None", "degrees": []})
+    row = lambda k, v: (f'<div class="row no-margin"><strong class="col-sm-6 col-xs-6">{k}</strong>'
+                        f'<span class="col-sm-6 col-xs-6">{v}</span></div>')
+    apps = ('<div class="row no-margin"><strong class="col-sm-6 col-xs-6">Graduation Applications:</strong>'
+            '<span class="col-sm-6 col-xs-6"><a class="graduationApplicationLink" href="#">'
+            f'{g["applications"]}</a></span></div>')
+    return ('<div class="row no-margin standard-padding-bottom">'
+            '<h3 id="gradInformation" class="standard-padding-left no-margin title">Graduation Information</h3>'
+            + apps + "".join(row("Awarded Degree:", d) + row("Term:", t) + row("Date:", when)
+                             for d, t, when in g["degrees"]) + "</div>")
 
 
 # Somebody else's page, on a third origin of the same site. It opens a student
@@ -718,7 +740,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             # The profile app holds one student per session: the last one served.
             self.server.student_warm = q["studentId"]
-            return self.send_blob(student_page(pages).encode(), "text/html; charset=utf-8")
+            return self.send_blob(student_page(pages, q["studentId"]).encode(), "text/html; charset=utf-8")
         if u.path == "/StudentSelfService/classListApp/classListPage":
             return self.send_blob(not_available_page(pages).encode(),
                                   "text/html; charset=utf-8", 404)
