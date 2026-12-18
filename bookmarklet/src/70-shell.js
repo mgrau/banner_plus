@@ -340,6 +340,14 @@ var paceRow = numberSetting("Requests a second to Banner", paceMax, setPaceMax,
   "speeds back up as Banner answers. 0 means no limit.");
 paceRow.querySelector("input").setAttribute("data-bc-pace-max", "");
 drawer.appendChild(paceRow);
+var searchRow = numberSetting("Searches a minute to Banner", searchMax, setSearchMax,
+  "Each student not on one of your class lists is a search, and sessions Banner ended " +
+  "began with a search failing. Slower when Banner strains; lowered by itself when " +
+  "Banner signs you out mid-load. 0 means no limit.", "10");
+var searchBox = searchRow.querySelector("input");
+searchBox.setAttribute("data-bc-search-max", "");
+onSignedOut(function () { searchBox.value = String(searchMax()); });
+drawer.appendChild(searchRow);
 var budgetRow = numberSetting("Pause after this many requests", requestBudget, setRequestBudget,
   "Banner has signed people out near 3,700 requests in a session. The console stops " +
   "here and asks before going on. 0 never pauses.", "100");

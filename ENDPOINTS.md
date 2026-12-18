@@ -309,7 +309,7 @@ come into sight, and no more than six requests are out at once, whoever asks
 only its first 100 students (`groupCap` in `60-groups.js`, set in Settings).
 
 Both kinds of limit are now guarded against (`pace` in `20-api.js`). Requests
-leave no faster than 10 a second; a 429, 5xx or missing answer halves that and holds every request for five seconds, and each 25 answers with
+leave no faster than 20 a second (10 at first); a 429, 5xx or missing answer halves that and holds every request for five seconds, and each 25 answers with
 data earn back one a second. The 5,218-request tab's first trouble was an HTTP
 500, with the sign-in page only after, so slowing at the first 500 should come
 in time. And after 3,000 requests in a session the console pauses until the
@@ -325,11 +325,25 @@ out before its records. So neither the total nor the overall rate is the
 limit, and the searches are the suspect, by count or by rate; the session may
 also have carried searches from earlier tabs. Now a group's students are
 loaded one at a time from search to record (`fillIn` in `120-load.js`),
-searches are at least half a second apart (`SEARCH` in `30-banner.js`), and a
+searches were at least half a second apart, and a
 big group's students who are on one of your class lists this term are taken
 from the list with no search at all (`seedFromRosters`). A group's meeting
 times, a request a section and a quarter of that session's requests, are now
 asked only by what shows them: a student's pane and the free-time view.
+
+That held (a 739-student group loaded at 120 searches a minute with no
+trouble) but was slow, so the pace now starts fast and adapts. Searches are
+paced on their own (`SEARCH` and `searchTurn` in `20-api.js`), from 300 a
+minute, and no longer wait in the history lane, since a search names no
+student to Banner's session. That last session's first 500 came five
+requests before the sign-in page, too late to back off from, so strain also
+includes a route whose answers have become three times slower than its first
+ten (`noteSpeed`); each route's typical, first and latest answer times are in
+the log. Whether Banner does slow down before it fails **has not been seen**.
+When Banner signs the user out anyway, the search limit drops to three
+quarters of the searches in the minute before (`learnSearchLimit`), never
+below 120, and is kept in Settings. A group's students on any class list
+already loaded this session are taken from it whatever the group's size.
 
 There is no batch route to lean on instead. Outside a class list, a student
 is one `searchResults`, one `fetchRegistrationHistory` and one

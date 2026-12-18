@@ -261,12 +261,16 @@ function fetchRoster(term, crn) {
           photo: null, history: null
         });
       }
+      // For seedFromRosters: a group opened after this class finds its
+      // students here without asking again.
+      rosterKept[String(term) + ":" + crn] = Promise.resolve(out);
       return out;
     });
 }
 
 /* Your class lists, kept for the session, for finding a group's students on
- * them (seedFromRosters in 120-load). A failure is not kept. */
+ * them (seedFromRosters in 120-load): every one a class view loaded, and any
+ * a big group asks for. A failure is not kept. */
 var rosterKept = {};
 function keptRoster(term, crn) {
   var k = term + ":" + crn;
@@ -401,25 +405,17 @@ function resolveSearchType(uin, term) {
   });
 }
 
-/* Searches are spaced out. Both sessions Banner has ended so far began with
- * an HTTP 500 from this route, one after 433 searches in a minute, the other
- * after 765, while records, contact cards and photos were answering fine.
- * Whether Banner minds how many searches or how fast is not known; spaced,
- * they are also never more than the records being loaded behind them. */
-var SEARCH = { gap: 500, next: 0 };
-function searchTurn() {
-  var now = Date.now(), at = Math.max(now, SEARCH.next);
-  SEARCH.next = at + SEARCH.gap;
-  return at > now ? pause(at - now) : Promise.resolve();
-}
-
+/* Searches are paced by searchTurn (20-api), and do not wait for the lane: a
+ * search names no student to Banner, it returns a list of them, so it cannot
+ * change which student Banner's session is answering about (see laneRun). In
+ * the lane, every search waited for the record before it and held up the one
+ * after, and a group loaded no faster than one search and one record end to
+ * end. */
 function lookupByUIN(uin, term) {
   return resolveSearchType(uin, term).then(function (st) {
     return searchTurn().then(function () {
-      return aboutStudent(function () {
-        return postJSON("studentPagesCommonSearch/searchResults",
-          { term: term, id: uin, firstName: "", lastName: "", searchType: st });
-      });
+      return postJSON("studentPagesCommonSearch/searchResults",
+        { term: term, id: uin, firstName: "", lastName: "", searchType: st });
     });
   }).then(function (j) {
     var rows = (j && j.result) || [];
