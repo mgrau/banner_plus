@@ -226,6 +226,16 @@ that met trouble while it loaded says so in the status line. If Banner has
 signed you out, the console notices within a few requests, stops asking, and
 says to sign in again.
 
+To keep Banner from signing you out in the first place, requests go out no
+faster than 10 a second (**Requests a second to Banner** in Settings). When
+Banner strains (an error, or no answer) the console halves that, waits five
+seconds, and speeds back up as Banner answers. After 3,000 requests in a
+session it pauses, with a **Keep going** button in the bar, because Banner has
+ended sessions near 3,700 (**Pause after this many requests**). 0 turns either
+off. Banner has no way to ask about many students at once outside a class list,
+so a big group is still one search, one registration history and one contact
+card a student; it just arrives more slowly.
+
 A group is on screen at once, from its UINs and the names it remembers, and
 fills in as Banner answers: names, then registrations, majors and photos.
 Everything fetched for a student is kept until the tab is closed, so opening

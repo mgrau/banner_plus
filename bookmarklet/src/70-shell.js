@@ -135,6 +135,28 @@ bar.appendChild(termSel);
 var status = el("div", { style: { color: "#9fb4d0", fontSize: "12px", marginLeft: "6px" } });
 bar.appendChild(status);
 
+/* The request budget (20-api) running out: everything waits here for a
+ * yes, because the next stretch may be the one that ends the session. */
+var paceNote = el("div", { style: { display: "none", alignItems: "center", gap: "8px",
+  marginLeft: "8px", padding: "3px 4px 3px 10px", borderRadius: "6px", background: "#3a2f12",
+  color: "#f5d77a", fontSize: "12px" } });
+paceNote.setAttribute("data-bc-pace", "");
+var paceText = el("span");
+var paceGo = el("button", { text: "Keep going", style: { padding: "2px 9px", borderRadius: "5px",
+  border: "0", background: "#f5d77a", color: "#3a2f12", cursor: "pointer", font: "inherit",
+  fontSize: "12px", fontWeight: "600" } });
+paceGo.onclick = function () { paceGoOn(); };
+paceNote.appendChild(paceText);
+paceNote.appendChild(paceGo);
+bar.appendChild(paceNote);
+onPace(function () {
+  paceNote.style.display = pace.paused ? "flex" : "none";
+  paceText.textContent = "Paused after " + pace.sent.toLocaleString() + " requests to Banner, " +
+    "so it doesn't sign you out";
+  paceNote.title = "Banner has ended sessions near 3,700 requests. Keep going sends up to " +
+    requestBudget().toLocaleString() + " more; Settings changes the number.";
+});
+
 var spacer = el("div", { style: { marginLeft: "auto", display: "flex", gap: "8px",
   position: "relative" } });
 bar.appendChild(spacer);
@@ -291,6 +313,38 @@ capRow.appendChild(el("div", { text: "A bigger group loads only its first studen
   "the Banner session partway through.",
   style: { fontSize: "11.5px", color: "#6b7280", lineHeight: "1.45", marginTop: "4px" } }));
 drawer.appendChild(capRow);
+
+/* A number in Settings: the group limit's look, for the pace and budget. */
+function numberSetting(label, get, set, help, step) {
+  var row = el("label", { style: { display: "block", padding: "10px 2px",
+    borderTop: "1px solid #eef1f5" } });
+  var head = el("div", { style: { display: "flex", alignItems: "center", gap: "8px" } });
+  head.appendChild(el("div", { text: label, style: { fontSize: "13px", fontWeight: "600" } }));
+  var input = el("input", { type: "number", min: "0", step: step || "1", value: String(get()),
+    style: { marginLeft: "auto", width: "72px", padding: "3px 6px", font: "inherit",
+             fontSize: "13px", border: "1px solid #c7d0dd", borderRadius: "5px",
+             fontVariantNumeric: "tabular-nums" } });
+  input.onchange = function () {
+    var n = parseInt(input.value, 10);
+    if (isFinite(n) && n >= 0) set(n);
+    input.value = String(get());
+  };
+  head.appendChild(input);
+  row.appendChild(head);
+  row.appendChild(el("div", { text: help,
+    style: { fontSize: "11.5px", color: "#6b7280", lineHeight: "1.45", marginTop: "4px" } }));
+  return row;
+}
+var paceRow = numberSetting("Requests a second to Banner", paceMax, setPaceMax,
+  "The fastest the console asks Banner. It slows by itself when Banner strains, and " +
+  "speeds back up as Banner answers. 0 means no limit.");
+paceRow.querySelector("input").setAttribute("data-bc-pace-max", "");
+drawer.appendChild(paceRow);
+var budgetRow = numberSetting("Pause after this many requests", requestBudget, setRequestBudget,
+  "Banner has signed people out near 3,700 requests in a session. The console stops " +
+  "here and asks before going on. 0 never pauses.", "100");
+budgetRow.querySelector("input").setAttribute("data-bc-budget", "");
+drawer.appendChild(budgetRow);
 
 /* The request log from 20-api, for a report of trouble with Banner without
  * opening the browser's console. It names routes and counts, never students. */

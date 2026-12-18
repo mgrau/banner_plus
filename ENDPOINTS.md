@@ -308,6 +308,20 @@ come into sight, and no more than six requests are out at once, whoever asks
 (`FETCH_AT_ONCE` in `20-api.js`). Until the limit is found, a group also loads
 only its first 100 students (`groupCap` in `60-groups.js`, set in Settings).
 
+Both kinds of limit are now guarded against (`pace` in `20-api.js`). Requests
+leave no faster than 10 a second; a 429, 5xx or missing answer halves that and holds every request for five seconds, and each 25 answers with
+data earn back one a second. The 5,218-request tab's first trouble was an HTTP
+500, with the sign-in page only after, so slowing at the first 500 should come
+in time. And after 3,000 requests in a session the console pauses until the
+user says to go on. Which limit Banner has is still not known: a run that
+paces itself and still ends near 3,700 says it is the total. The log in
+Settings gives the pace, how often it slowed, and where it paused.
+
+There is no batch route to lean on instead. Outside a class list, a student
+is one `searchResults`, one `fetchRegistrationHistory` and one
+`studentContactCard` each; `searchResults` takes one `id`, and a partial search
+returns neighbours, not a list asked for.
+
 **Signed out.** A session that has ended answers every request with a
 redirect to the sign-in page. One tab, opened after an earlier one had ended
 the session, sent 972 searches for a group of 81 before anything said so: the

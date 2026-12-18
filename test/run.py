@@ -504,9 +504,15 @@ CHECKS = [
       const steps = $$("[data-step]", ret).map((c) => c.getAttribute("data-step") + ":" +
         c.getAttribute("data-enrolled") + "/" + c.getAttribute("data-start")).join(" ");
       if (steps !== "1:1/1") return "retention: " + steps;
-      const head = containing("div", "Retention after PHYS 232", main()).pop();
-      if (!head || !/1 who haven't taken PHYS 232 by Fall 2026 is left out/.test(text(head.parentNode)))
-        return "the retention card: " + (head ? text(head.parentNode).slice(0, 400) : "missing");
+      // Mary-Jo's record may still be on its way: the card says who it left
+      // out once it has heard about everyone.
+      const head = () => containing("div", "Retention after PHYS 232", main()).pop();
+      try {
+        await waitFor("Mary-Jo left out", () => head() &&
+          /1 who haven't taken PHYS 232 by Fall 2026 is left out/.test(text(head().parentNode)), 9000);
+      } catch (e) {
+        return "the retention card: " + (head() ? text(head().parentNode).slice(0, 400) : "missing");
+      }
       return true;
     """),
 
@@ -1823,6 +1829,73 @@ CHECKS = [
       const all = warns.join("\n");
       if (/0123456\d|DOE|SMITH|Jane|John/.test(all)) return "a student is named in the log: " + all;
       if (pushed().length !== 1) return pushed().length + " pushback reports for one episode";
+      return true;
+    """),
+
+    ("requests leave no faster than the pace in Settings, and slow down when Banner strains", r"""
+      await booted();
+      const { reqLog, pace } = window.__bp;
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      const box = drawer().querySelector("[data-bc-pace-max]");
+      if (!box) return "no pace in Settings";
+      if (box.value !== "10") return "the pace starts at " + box.value;
+      box.value = "4"; box.dispatchEvent(new Event("change"));
+      if (localStorage.getItem("banner_plus_pace") !== "4") return "the pace was not kept";
+      click(containing("button", "×", drawer())[0]);
+
+      // Every five requests in a row span at least a second.
+      const n0 = reqLog.n;
+      click(sectionRows().filter((r) => /PHYS 101/.test(text(r)))[0]);
+      await waitFor("PHYS 101", () => /^3 students/.test(status()), 15000);
+      const t = reqLog.times.slice(n0);
+      if (t.length < 6) return "only " + t.length + " requests to time";
+      for (let i = 0; i + 4 < t.length; i++)
+        if (t[i + 4] - t[i] < 950) return "five requests in " + (t[i + 4] - t[i]) + " ms at 4 a second";
+
+      // Banner strains: the pace halves, and nothing goes out for a while.
+      await fetch("/throttle?after=0&count=1&status=500&family=registrationHistory");
+      const card = $$("img", main()).map((i) => i.parentNode).filter((c) => /Jane A Doe/.test(text(c)))[0];
+      click(card);
+      await waitFor("the slowing", () => pace.slowed === 1, 9000);
+      if (pace.rate !== 2) return "slowed to " + pace.rate + " a second from 4";
+      const at = reqLog.times.length, when = Date.now();
+      click(sectionRows().filter((r) => /PHYS 226/.test(text(r)))[0]);
+      await waitFor("PHYS 226", () => /^2 students/.test(status()), 20000);
+      const next = reqLog.times[at];
+      if (next !== undefined && next - when < 3000) return "asked again " + (next - when) + " ms after the strain";
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      const log = text(drawer().querySelector("[data-bc-reqlog]"));
+      if (!/Pace: at most 4 a second, slowed 1 time, now \d/.test(log)) return "the log: " + log;
+      return true;
+    """),
+
+    ("after the request budget the console pauses until Keep going", r"""
+      await openFall101();
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
+      const { reqLog, pace } = window.__bp;
+      const note = app().querySelector("[data-bc-pace]");
+      if (!note || note.style.display !== "none") return "a pause showing before any";
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      const box = drawer().querySelector("[data-bc-budget]");
+      if (!box) return "no budget in Settings";
+      if (box.value !== "3000") return "the budget starts at " + box.value;
+      box.value = String(pace.sent + 2); box.dispatchEvent(new Event("change"));
+      click(containing("button", "×", drawer())[0]);
+
+      click(sectionRows().filter((r) => /PHYS 226/.test(text(r)))[0]);
+      await waitFor("the pause", () => note.style.display === "flex", 9000);
+      if (!/^Paused after \d+ requests to Banner/.test(text(note))) return "the note: " + text(note);
+      const n = reqLog.n;
+      await new Promise((r) => setTimeout(r, 1200));
+      if (reqLog.n !== n) return "went on asking while paused: " + n + " then " + reqLog.n;
+      if (/^2 students/.test(status())) return "finished loading while paused";
+
+      click(byText("button", "Keep going", note));
+      await waitFor("PHYS 226", () => /^2 students/.test(status()), 12000);
+      if (note.style.display !== "none") return "the note stayed after Keep going";
       return true;
     """),
 
@@ -3394,6 +3467,8 @@ CHECKS = [
 # These checks reach into the console's own scope, which a bookmarklet
 # does not expose. They run with the IIFE opened up; see harness().
 INTERNAL = {"a term is current until a few days after its exams",
+            "requests leave no faster than the pace in Settings, and slow down when Banner strains",
+            "after the request budget the console pauses until Keep going",
             "a student with no admit term counts from the first term on their record",
             "a big view fetches photos as they come into sight",
             "a pathway can be limited to undergraduates, by whatever says a student's level",
@@ -3474,7 +3549,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace, levelOf };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace, levelOf, reqLog, pace };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -3523,6 +3598,7 @@ def run_one(srv, url: str, timeout: int = 45) -> tuple[bool, str]:
     srv.throttle_after = None
     srv.throttle_count = 0
     srv.throttle_family = ""
+    srv.throttle_status = 0
     srv.met = set()
     srv.hits.clear()
     srv.navs.clear()
