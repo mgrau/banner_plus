@@ -38,16 +38,114 @@ var reqLog = { times: [], fams: [], n: 0, inFlight: 0, peakInFlight: 0,
  * pool kept its own six, so a group's searches, contact cards and photos
  * together had twelve out at a time, and a session that ended had just seen
  * two thousand requests in a minute. The rest wait their turn here. */
-var FETCH_AT_ONCE = 6, fetchWaiting = [];
+var FETCH_AT_ONCE = 6, fetchWaiting = [], fetchBusy = 0;
+
+/* ---- Pacing -----------------------------------------------------------------
+ *
+ * Banner has ended the session twice, near request 3,700 and 3,800. One of
+ * those tabs had just sent 2,064 requests in a minute; another went to 3,500
+ * at 17 a second with no trouble. So the limit is either a rate or a total
+ * per session, and the console guards against both:
+ *
+ * - A pace: requests leave no faster than PACE_DEFAULT a second, whoever
+ *   asks. The first sign of strain (a 429, a 5xx, or no answer) halves it and holds every request for
+ *   PACE_COOL; then each PACE_CLEAN answers with data earn back one a
+ *   second, up to the setting. The 5,218-request tab saw an HTTP 500 first
+ *   and the sign-in page only after, so the warning is there to heed.
+ * - A budget: after BUDGET_DEFAULT requests in a session the console pauses
+ *   and asks before going on (onPace), rather than running into a limit that
+ *   ends the session for every Banner tab at once.
+ *
+ * Banner has no batch routes for students outside a class list (one search,
+ * one registration history, one contact card each), so sending fewer and
+ * slower is all there is. Both are in Settings; 0 turns either off. */
+var PACE_KEY = "banner_plus_pace", PACE_DEFAULT = 10, PACE_COOL = 5000, PACE_CLEAN = 25;
+var BUDGET_KEY = "banner_plus_budget", BUDGET_DEFAULT = 3000;
+var pace = { rate: null, next: 0, hold: 0, clean: 0, lastSlow: 0, slowed: 0, timer: null,
+             sent: 0, allow: null, paused: false, watchers: [] };
+
+function storedCount(key, dflt) {
+  var n;
+  try { n = localStorage.getItem(key); } catch (e) { n = null; }
+  n = n === null ? NaN : parseInt(n, 10);
+  return isFinite(n) && n >= 0 ? n : dflt;
+}
+function paceMax() { return storedCount(PACE_KEY, PACE_DEFAULT); }
+function requestBudget() { return storedCount(BUDGET_KEY, BUDGET_DEFAULT); }
+function setPaceMax(n) {
+  try { localStorage.setItem(PACE_KEY, String(n)); } catch (e) {}
+  pace.rate = null;
+  fetchPump();
+}
+function setRequestBudget(n) {
+  try { localStorage.setItem(BUDGET_KEY, String(n)); } catch (e) {}
+  pace.allow = null;
+  fetchPump();
+}
+function paceRate() {
+  var m = paceMax();
+  if (!m) return 0;
+  if (pace.rate === null || pace.rate > m) pace.rate = m;
+  return pace.rate;
+}
+// How many may be sent before asking: the budget, from where it was last granted.
+function paceAllow() {
+  var b = requestBudget();
+  if (!b) return Infinity;
+  if (pace.allow === null) pace.allow = b;
+  return pace.allow;
+}
+function onPace(fn) { pace.watchers.push(fn); }
+function paceTell() { pace.watchers.forEach(function (fn) { try { fn(); } catch (e) {} }); }
+// "Keep going": another budget's worth, from here.
+function paceGoOn() {
+  pace.allow = pace.sent + (requestBudget() || Infinity);
+  pace.paused = false;
+  paceTell();
+  fetchPump();
+}
 
 function fetchSlot() {
-  if (reqLog.inFlight < FETCH_AT_ONCE) return Promise.resolve();
-  return new Promise(function (go) { fetchWaiting.push(go); });
+  return new Promise(function (go) { fetchWaiting.push(go); fetchPump(); });
 }
-// unsent: the slot was handed over but no request went out, so none ended.
-function fetchDone(unsent) {
-  if (!unsent) reqLog.inFlight--;
-  if (fetchWaiting.length && reqLog.inFlight < FETCH_AT_ONCE) fetchWaiting.shift()();
+function fetchDone() {
+  fetchBusy--;
+  fetchPump();
+}
+function fetchPump() {
+  while (fetchWaiting.length && fetchBusy < FETCH_AT_ONCE) {
+    if (pace.sent >= paceAllow()) {
+      if (!pace.paused) { pace.paused = true; paceTell(); }
+      return;
+    }
+    var now = Date.now(), rate = paceRate();
+    var at = rate ? Math.max(pace.next, pace.hold) : 0;
+    if (at > now) {
+      if (!pace.timer) pace.timer = setTimeout(function () { pace.timer = null; fetchPump(); }, at - now);
+      return;
+    }
+    if (rate) pace.next = Math.max(pace.next, now) + 1000 / rate;
+    fetchBusy++;
+    pace.sent++;
+    fetchWaiting.shift()();
+  }
+}
+/* Strain: slow to half, and hold everything a while. Several requests are
+ * out at once, so one bad stretch answers several times; it is one slowing. */
+function paceSlow(why) {
+  var now = Date.now(), rate = paceRate();
+  if (!rate || now - pace.lastSlow < PACE_COOL) return;
+  pace.lastSlow = now;
+  pace.rate = Math.max(1, Math.floor(rate / 2));
+  pace.hold = now + PACE_COOL;
+  pace.clean = 0;
+  pace.slowed++;
+  console.warn("[console] Slowed to " + pace.rate + " requests a second after " + why + ".");
+}
+function paceClean() {
+  if (pace.rate === null || ++pace.clean < PACE_CLEAN) return;
+  pace.clean = 0;
+  if (pace.rate < paceMax()) pace.rate++;
 }
 
 /* Signed out. Once a session ends, Banner answers every request with its
@@ -85,7 +183,13 @@ function probeSession(family, n, r) {
     if (page && p.redirected) signOut(family, n, r);
   }, function () { signedOut.probing = false; });
 }
-function trySignedIn() { signedOut.out = false; signedOut.streak = 0; }
+/* After a sign-out, the next session starts with a whole budget, and at the
+ * full pace. */
+function trySignedIn() {
+  if (signedOut.out) { pace.allow = pace.sent + (requestBudget() || Infinity); pace.rate = null; }
+  signedOut.out = false;
+  signedOut.streak = 0;
+}
 
 function signedOutError() {
   var e = new Error(SIGNED_OUT);
@@ -97,8 +201,9 @@ function signedOutError() {
 function bannerFetch(family, url, opts, wantPage) {
   if (signedOut.out) return Promise.reject(signedOutError());
   return fetchSlot().then(function () {
-    if (signedOut.out) { fetchDone(true); throw signedOutError(); }
-    return sendFetch(family, url, opts, wantPage);
+    if (signedOut.out) { fetchDone(); throw signedOutError(); }
+    return sendFetch(family, url, opts, wantPage).then(function (r) { fetchDone(); return r; },
+      function (e) { fetchDone(); throw e; });
   });
 }
 
@@ -110,14 +215,14 @@ function sendFetch(family, url, opts, wantPage) {
     { asked: 0, data: 0, pages: 0, refused: {}, redirected: 0, lost: 0 });
   f.asked++;
   return fetch(url, opts).then(function (r) {
-    fetchDone();
+    L.inFlight--;
     // What was asked, for probeSession to ask again; kept in memory only.
     r.bpRequest = { url: url, opts: opts };
     r.bpMethod = (opts && opts.method) || "GET";
     noteAnswer(family, r, wantPage, n);
     return r;
   }, function (e) {
-    fetchDone();
+    L.inFlight--;
     f.lost++;
     // A redirect to a sign-in page on another host is refused by the browser
     // before Banner's answer is seen, so a session that ends can look like
@@ -180,6 +285,7 @@ function noteAnswer(family, r, wantPage, n) {
     }
   } else if (r.ok && !html) {
     signedOut.streak = 0;
+    if (!why) paceClean();
     if (!wantPage && family !== "probe" && /^GET$/i.test((r.bpMethod || "GET")) && SESSION_PROBES[family])
       signedOut.good = r.bpRequest;
   }
@@ -214,6 +320,10 @@ function noteTrouble(family, why, n, redirected, to) {
             redirected: !!redirected, to: to || "" };
   if (L.trouble.length < 200) L.trouble.push(t);
   if (!L.first) { L.first = t; t.rate = rateReport(now); }
+  /* Strain is an error or silence. A page is not: after a redirect it is the
+   * sign-in page (signedOut deals with that), and otherwise one route
+   * failing, as photos can, which slowing everything would not mend. */
+  if (/^HTTP (429|5\d\d)$|^no answer/.test(why)) paceSlow(why + " for " + family);
   if (L.since) { L.since.refused++; return; }
   L.since = { at: now, n: L.n, refused: 0 };
   if (++L.episodes <= 5)
@@ -262,6 +372,11 @@ function requestReport() {
         (t.to ? ", to " + t.to : "") + ")";
     }).join("; ") + (L.trouble.length > 12 ? "; …" : "") + ".");
   }
+  var pm = paceMax(), pb = requestBudget();
+  out.push("Pace: " + (pm ? "at most " + pm + " a second" +
+      (pace.slowed ? ", slowed " + pace.slowed + " time" + (pace.slowed === 1 ? "" : "s") +
+       ", now " + paceRate() : "") : "no limit") +
+    ". Budget: " + (pb ? pb + " a session" + (pace.paused ? ", paused at " + pace.sent : "") : "no limit") + ".");
   if (hostLog.answers)
     out.push("Student Self-Service, through the Banner Plus tab there: " + hostLog.made +
       " requests for " + hostLog.answers + " answers" +

@@ -480,6 +480,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.server.throttle_count -= 1
         if self.server.throttle_count <= 0:
             self.server.throttle_after = None
+        # status=500: Banner straining, as it did just before a session
+        # ended, rather than the sign-in page after.
+        if self.server.throttle_status:
+            body = b"Internal Server Error"
+            self.send_response(self.server.throttle_status)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return True
         # As Banner does once a session has ended: a redirect to the sign-in
         # page, which fetch follows, so the console sees a page that came
         # after a redirect.
@@ -585,6 +595,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.server.throttle_count <= 0:
                 self.server.throttle_after = None
             self.server.throttle_family = q.get("family", "")
+            self.server.throttle_status = int(q.get("status", "0"))
             return self.send_json(True)
         # From here on, a history answer names its student only by name, with
         # no bannerId, as ODU's may.
@@ -909,6 +920,7 @@ def serve(port: int, console_js: str, hub_html: str, verbose: bool = False):
     srv.throttle_after = None  # see /throttle
     srv.throttle_count = 0
     srv.throttle_family = ""
+    srv.throttle_status = 0
     srv.met = set()             # students a class list or search has shown
     srv.current_student = None
     srv.navs = []              # pages loaded into a tab, in order; see /navs
