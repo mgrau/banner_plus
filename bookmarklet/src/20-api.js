@@ -75,7 +75,7 @@ var pace = { rate: null, next: 0, hold: 0, clean: 0, lastSlow: 0, slowed: 0, tim
  * never below SEARCH_FLOOR, the rate a 739-student group loaded at. */
 var SEARCH_KEY = "banner_plus_searches", SEARCH_DEFAULT = 300, SEARCH_FLOOR = 120;
 var SEARCH_LEAST = 30, SEARCH_STEP = 30, SEARCH_CLEAN = 10;
-var SEARCH = { rate: null, next: 0, clean: 0, learned: null };
+var SEARCH = { rate: null, next: 0, hold: 0, clean: 0, learned: null };
 
 function storedCount(key, dflt) {
   var n;
@@ -129,30 +129,101 @@ function paceGoOn() {
   fetchPump();
 }
 
-// A search's turn: spaced at the search rate, and held while Banner strains.
-function searchTurn() {
-  var rate = searchRate(), now = Date.now();
-  if (!rate) return Promise.resolve();
-  var at = Math.max(now, SEARCH.next);
-  SEARCH.next = at + 60000 / rate;
-  return at > now ? pause(at - now) : Promise.resolve();
+/* A search's turn: spaced at the search rate, and held while Banner strains.
+ * Searches wait in a queue rather than each being given a time, so that a
+ * click can move one already waiting to the front (searchHurry): a group's
+ * load starts its students' searches well before their turn comes. key is
+ * the UIN, for that. */
+var searchWaiting = [], searchTimer = null, searchHurried = {};
+function searchTurn(key) {
+  var urgent = urgency > 0 || !!(key && searchHurried[key]);
+  if (key) delete searchHurried[key];
+  return new Promise(function (go) {
+    queueIn(searchWaiting, { go: go, urgent: urgent, key: key });
+    searchPump();
+  });
+}
+function searchHurry(key) {
+  for (var i = 0; i < searchWaiting.length; i++) {
+    var x = searchWaiting[i];
+    if (x.key !== key) continue;
+    if (!x.urgent) { searchWaiting.splice(i, 1); x.urgent = true; queueIn(searchWaiting, x); searchPump(); }
+    return;
+  }
+  // Not in the queue yet (the first search, still finding which kind Banner
+  // takes): it goes first when it gets there.
+  searchHurried[key] = true;
+}
+// An urgent search takes the next turn, and the ones waiting move back one.
+function searchPump() {
+  while (searchWaiting.length) {
+    var rate = searchRate(), now = Date.now(), x = searchWaiting[0];
+    var at = !rate ? 0 : x.urgent ? SEARCH.hold : Math.max(SEARCH.next, SEARCH.hold);
+    if (at > now) {
+      if (!searchTimer) searchTimer = setTimeout(function () { searchTimer = null; searchPump(); }, at - now);
+      return;
+    }
+    if (rate) SEARCH.next = Math.max(SEARCH.next, now) + 60000 / rate;
+    searchWaiting.shift().go();
+  }
+}
+
+/* ---- What the user is waiting for ------------------------------------------
+ *
+ * A click goes first. Opening a student while a big group loads used to wait
+ * behind the group's own searches, records and cards, in the order they were
+ * asked. Now whatever a click asks for, and what follows from it, is urgent:
+ * it goes ahead of everything waiting for a slot (fetchSlot), for the lane
+ * (laneRun) and for a search's turn (searchTurn). It still waits for what is
+ * already out, and a record still goes alone.
+ *
+ * ES5 has no way to follow a chain of promises, so urgency is a counter set
+ * while urgently(fn) runs, read when a request joins a queue, and carried
+ * across a .then by keepUrgency, and across a pool by pool itself. */
+var urgency = 0;
+function urgently(fn) {
+  urgency++;
+  try { return fn(); } finally { urgency--; }
+}
+// A callback that runs as urgently as the code that made it.
+function keepUrgency(fn) {
+  if (!urgency) return fn;
+  return function () {
+    var self = this, args = arguments;
+    return urgently(function () { return fn.apply(self, args); });
+  };
+}
+// Ahead of everything not urgent, behind anything urgent already waiting.
+function queueIn(q, x) {
+  if (!x.urgent) { q.push(x); return; }
+  var i = 0;
+  while (i < q.length && q[i].urgent) i++;
+  q.splice(i, 0, x);
 }
 
 function fetchSlot() {
-  return new Promise(function (go) { fetchWaiting.push(go); fetchPump(); });
+  var urgent = urgency > 0;
+  return new Promise(function (go) {
+    queueIn(fetchWaiting, { go: go, urgent: urgent });
+    fetchPump();
+  });
 }
 function fetchDone() {
   fetchBusy--;
   fetchPump();
 }
+/* An urgent request is not held by the budget's pause (a click is a handful
+ * of requests the user asked for) or spaced behind the ones waiting, but it
+ * does wait out strain. */
 function fetchPump() {
   while (fetchWaiting.length && fetchBusy < FETCH_AT_ONCE) {
-    if (pace.sent >= paceAllow()) {
+    var urgent = fetchWaiting[0].urgent;
+    if (pace.sent >= paceAllow() && !urgent) {
       if (!pace.paused) { pace.paused = true; paceTell(); }
       return;
     }
     var now = Date.now(), rate = paceRate();
-    var at = rate ? Math.max(pace.next, pace.hold) : 0;
+    var at = rate ? (urgent ? pace.hold : Math.max(pace.next, pace.hold)) : 0;
     if (at > now) {
       if (!pace.timer) pace.timer = setTimeout(function () { pace.timer = null; fetchPump(); }, at - now);
       return;
@@ -160,7 +231,7 @@ function fetchPump() {
     if (rate) pace.next = Math.max(pace.next, now) + 1000 / rate;
     fetchBusy++;
     pace.sent++;
-    fetchWaiting.shift()();
+    fetchWaiting.shift().go();
   }
 }
 /* Strain: slow both to half, and hold everything a while. Several requests
@@ -176,7 +247,8 @@ function paceSlow(why) {
   if (rate) { pace.rate = Math.max(1, Math.floor(rate / 2)); pace.hold = now + PACE_COOL; }
   if (sr) {
     SEARCH.rate = Math.max(SEARCH_LEAST, Math.floor(sr / 2));
-    SEARCH.next = Math.max(SEARCH.next, now + PACE_COOL);
+    SEARCH.hold = now + PACE_COOL;
+    SEARCH.next = Math.max(SEARCH.next, SEARCH.hold);
   }
   console.warn("[console] Slowed to " + (rate ? pace.rate + " requests a second" : "no pace") +
     (sr ? " and " + SEARCH.rate + " searches a minute" : "") + " after " + why + ".");
@@ -676,14 +748,16 @@ function postJSON(family, body) {
  * current student alone is inferred from what it is, as the current student
  * itself is inferred from the symptom.
  *
- * First come, first served: a request waiting its turn is not overtaken, so a
- * stream of photos cannot hold a history request off indefinitely. A job must
+ * First come, first served, but for urgent requests (see urgently): a request
+ * waiting its turn is not overtaken by one that isn't, so a stream of photos
+ * cannot hold a history request off indefinitely. A job must
  * not wait on the lane itself, or it would wait for its own turn. */
 var lane = { shared: 0, alone: false, queue: [] };
 
 function laneRun(alone, job) {
+  var urgent = urgency > 0;
   return new Promise(function (res, rej) {
-    lane.queue.push({ alone: alone, job: job, res: res, rej: rej });
+    queueIn(lane.queue, { alone: alone, job: job, res: res, rej: rej, urgent: urgent });
     lanePump();
   });
 }
@@ -696,7 +770,7 @@ function lanePump() {
     if (next.alone) lane.alone = true; else lane.shared++;
     (function (t) {
       var p;
-      try { p = Promise.resolve(t.job()); } catch (e) { p = Promise.reject(e); }
+      try { p = Promise.resolve(t.urgent ? urgently(t.job) : t.job()); } catch (e) { p = Promise.reject(e); }
       p.then(t.res, t.rej).then(function () {
         if (t.alone) lane.alone = false; else lane.shared--;
         lanePump();

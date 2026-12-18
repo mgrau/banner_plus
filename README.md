@@ -247,6 +247,17 @@ term are asked for, for the same reason. Meeting times are asked only by a
 student's pane and the free-time view, and photos in a big view only as they
 come into sight.
 
+Groups of up to 300 load reliably, and that is the default for **Largest group
+to load** in Settings; one of 700 has ended the Banner session partway
+through. A student whose search or record fails while Banner strains is asked
+once more before the load ends; any still missing are counted in the status
+line, and clicking the group again asks for them again.
+
+What you click goes first. Clicking a student, or a class, while a view is
+still loading puts what it needs ahead of everything the load has waiting,
+so the student's pane fills in at once, even for a group student the load
+hasn't reached yet.
+
 A group is on screen at once, from its UINs and the names it remembers, and
 fills in as Banner answers: names, then registrations, majors and photos.
 Everything fetched for a student is kept until the tab is closed, so opening

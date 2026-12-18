@@ -412,12 +412,12 @@ function resolveSearchType(uin, term) {
  * after, and a group loaded no faster than one search and one record end to
  * end. */
 function lookupByUIN(uin, term) {
-  return resolveSearchType(uin, term).then(function (st) {
-    return searchTurn().then(function () {
+  return resolveSearchType(uin, term).then(keepUrgency(function (st) {
+    return searchTurn(String(uin)).then(keepUrgency(function () {
       return postJSON("studentPagesCommonSearch/searchResults",
         { term: term, id: uin, firstName: "", lastName: "", searchType: st });
-    });
-  }).then(function (j) {
+    }));
+  })).then(function (j) {
     var rows = (j && j.result) || [];
     var hit = rows.filter(function (r) {
       return sameUIN(r.id || "", uin);
@@ -457,7 +457,8 @@ function groupStudent(uin, term, name) {
 // The search, once: it gives the record handle that history is asked with.
 function findStudent(s) {
   if (s.found !== null) return Promise.resolve(s.found);
-  if (s.finding) return s.finding;
+  // Clicked while the load has this search waiting: it goes next.
+  if (s.finding) { if (urgency) searchHurry(String(s.uin)); return s.finding; }
   s.finding = lookupByUIN(s.uin, s.term).then(function (r) {
     s.xyz = r.xyz; s.raw = r.raw;
     if (r.name) s.name = r.name;
@@ -779,7 +780,7 @@ function fetchHistory(s, term, batch) {
   s.historyDoubt = null;
   return askHistory(s, term, batch).catch(function (e) {
     if (!e.wrongStudent) throw e;
-    var again = historyRetries.then(function () { return askHistory(s, term, batch); });
+    var again = historyRetries.then(keepUrgency(function () { return askHistory(s, term, batch); }));
     historyRetries = again.catch(function () {});
     return again;
   }).catch(function (e) {
@@ -942,7 +943,7 @@ function hydrate(students, term, onProgress, times) {
   var batch = { stopped: null };
   return pool(students, CONCURRENCY, function (s) {
     return historyIn(batch, s, term);
-  }, onProgress).then(function () {
+  }, onProgress).then(keepUrgency(function () {
     if (times === false) return students;
     var want = {}, jobs = [];
     students.forEach(function (s) {
@@ -963,5 +964,5 @@ function hydrate(students, term, onProgress, times) {
         });
         return students;
       });
-  });
+  }));
 }

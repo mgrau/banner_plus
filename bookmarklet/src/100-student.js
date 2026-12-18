@@ -390,6 +390,25 @@ document.addEventListener("keydown", function (ev) {
   stepFocus(ev.key === "ArrowDown" ? 1 : -1);
 });
 
+/* What the pane needs before it draws. A group student the load hasn't
+ * reached yet is searched for first, and one with no major yet gets their
+ * contact card, which the load asks for only once every record is in.
+ * Resolves to whether it asked for the card, after which the pane is drawn
+ * again with it. */
+function paneRecord(s) {
+  var term = curTerm();
+  var found = s.fromGroup && s.found !== true ? findStudent(s) : Promise.resolve(true);
+  return found.then(keepUrgency(function (ok) {
+    if (!ok) throw new Error(s.found === false ? "not found in Banner" : "Banner didn't answer the search");
+    return hydrate([s], term);
+  })).then(keepUrgency(function () {
+    var major = s.majors && s.majors.length && s.majors[0] !== "\u2014";
+    if (s.historyError || s.cardTried || major) return false;
+    s.cardTried = true;
+    return fetchContactCard(s, term).then(function () { return true; });
+  }));
+}
+
 function focusStudent(s) {
   S.focus = s;
   selAnchor = s;          // where a shift-click's run starts; see selectRun
@@ -444,13 +463,16 @@ function focusStudent(s) {
   showRight(nodes);
 
   taskBegin(null);
-  hydrate([s], curTerm()).then(function () {
+  // Ahead of whatever the view is still loading: see urgently in 20-api.
+  urgently(function () { return paneRecord(s).then(keepUrgency(function (card) {
     idle(null);
     if (S.table) redrawKeepingPlace();
     /* Clicking another student while this one loads starts a second fetch,
      * and the two can land in either order. Drawing this one late would put
      * its schedule under the other student's name and photo. */
     if (S.focus !== s) return;
+    // The facts above were drawn before the contact card gave a major.
+    if (card) { focusStudent(s); return; }
     var out = [nodes[0], nodes[1], exitLinks(s)];
     if (s.historyError) {
       out.push(el("div", { text: "Couldn't load registration history: " + s.historyError +
@@ -514,7 +536,7 @@ function focusStudent(s) {
     out.push(transcriptGrid(s));
 
     showRight(out);
-  }).catch(function (e) {
+  })); }).catch(function (e) {
     if (S.focus !== s) return;
     loading.textContent = "Couldn't load record: " + (e.message || e);
     loading.style.color = "#b3261e";

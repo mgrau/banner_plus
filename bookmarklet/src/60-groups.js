@@ -34,13 +34,13 @@ function groupUins(g) {
 }
 
 /* How many of a group's students to load, in the order they were added. A
- * student costs Banner about five requests, and a group of seven hundred has
- * ended the Banner session partway through while one of eighty has not (see
- * "How hard the console asks" in ENDPOINTS.md). Until where Banner draws the
- * line is known, a group loads its first hundred unless Settings says
- * otherwise. 0 loads everyone. */
-var GROUP_CAP_KEY = "banner_plus_group_cap";
-var GROUP_CAP_DEFAULT = 100;
+ * group of seven hundred has ended the Banner session partway through, even
+ * paced, while groups of a few hundred load (see "How hard the console asks"
+ * in ENDPOINTS.md), so the console is tuned for groups up to 300 and loads
+ * that many unless Settings says otherwise. 0 loads everyone. A new key, so
+ * that a limit lifted to test the 739-student group comes back down. */
+var GROUP_CAP_KEY = "banner_plus_group_limit";
+var GROUP_CAP_DEFAULT = 300;
 
 function groupCap() {
   var n;

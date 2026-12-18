@@ -309,8 +309,8 @@ capInput.onchange = function () {
 capHead.appendChild(capInput);
 capRow.appendChild(capHead);
 capRow.appendChild(el("div", { text: "A bigger group loads only its first students, " +
-  "in the order they were added. 0 loads everyone. Very large groups have ended " +
-  "the Banner session partway through.",
+  "in the order they were added. 0 loads everyone. Groups up to 300 load reliably; " +
+  "one of 700 has ended the Banner session partway through.",
   style: { fontSize: "11.5px", color: "#6b7280", lineHeight: "1.45", marginTop: "4px" } }));
 drawer.appendChild(capRow);
 
