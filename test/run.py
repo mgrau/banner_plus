@@ -1914,12 +1914,12 @@ CHECKS = [
       const row = containing("label", "Largest group to load", drawer())[0];
       if (!row) return "no group limit in Settings";
       const box = row.querySelector("input");
-      if (box.value !== "100") return "the limit starts at " + box.value;
+      if (box.value !== "300") return "the limit starts at " + box.value;
       const set = (v) => { box.value = v; box.dispatchEvent(new Event("change")); };
       set("");
-      if (box.value !== "100") return "an empty box became " + box.value;
+      if (box.value !== "300") return "an empty box became " + box.value;
       set("2");
-      if (localStorage.getItem("banner_plus_group_cap") !== "2") return "the limit was not kept";
+      if (localStorage.getItem("banner_plus_group_limit") !== "2") return "the limit was not kept";
       click(containing("button", "×", drawer())[0]);
 
       // A new group opens at once, under the limit.
@@ -2067,6 +2067,76 @@ CHECKS = [
         const courses = (s.history || []).map((c) => c.course);
         if (courses.indexOf(own[s.uin]) < 0) return s.name + " got " + (courses.join(", ") || "nothing");
       }
+      return true;
+    """),
+
+    ("a student clicked while a group loads is asked about ahead of the rest", r"""
+      await openFall101();
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
+      forgetClassLists();
+      // Six searches a minute: the load would reach the third student only
+      // after half a minute.
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      const box = drawer().querySelector("[data-bc-search-max]");
+      box.value = "6"; box.dispatchEvent(new Event("change"));
+      click(containing("button", "×", drawer())[0]);
+      const cards = () => $$("img", main()).map((i) => i.parentNode);
+      cards().forEach((c) => click(Array.from(c.children).filter((n) => n.title === "Select")[0]));
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 3 students"))).parentNode;
+      $$("input", card)[0].value = "click first";
+      click(byText("button", "Create group", card));
+      await waitFor("the group drawn", () => groupRows().some((r) => highlighted(r) && /click first/.test(r.textContent)) &&
+        cards().length === 3);
+      const t0 = Date.now();
+      click(cards().filter((c) => /Mary-Jo/.test(text(c)))[0]);
+      await waitFor("her record", () => /Transcript/.test(text(rightPane())) && /CHEM 121/.test(text(rightPane())), 8000);
+      const mj = S.everyone.filter((x) => /Mary-Jo/.test(x.name))[0];
+      const john = S.everyone.filter((x) => /John/.test(x.name))[0];
+      if (john.found !== null) return "John was found first; her record took " + (Date.now() - t0) + " ms";
+      await waitFor("her major, from her contact card", () => /Physics/.test(text(rightPane())), 6000);
+      if (!/Loading/.test(status())) return "the group had finished: " + status();
+      return true;
+    """),
+
+    ("a student a moment's trouble left out is asked again before the load ends", r"""
+      await openFall101();
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
+      forgetClassLists();
+      const cards = () => $$("img", main()).map((i) => i.parentNode);
+      cards().forEach((c) => click(Array.from(c.children).filter((n) => n.title === "Select")[0]));
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 3 students"))).parentNode;
+      $$("input", card)[0].value = "blip";
+      // The first search finds which kind Banner takes; the next one fails.
+      await fetch("/throttle?after=1&count=1&status=500&family=searchResults");
+      click(byText("button", "Create group", card));
+      await waitFor("the group loaded", () => /^3 students/.test(status()), 25000);
+      if (/didn't load/.test(status())) return status();
+      if (!S.everyone.every((x) => x.history && x.history.length)) return "a record is missing";
+      return true;
+    """),
+
+    ("students whose records won't load are counted, and opening the group again asks again", r"""
+      await openFall101();
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
+      forgetClassLists();
+      const cards = () => $$("img", main()).map((i) => i.parentNode);
+      cards().forEach((c) => click(Array.from(c.children).filter((n) => n.title === "Select")[0]));
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 3 students"))).parentNode;
+      $$("input", card)[0].value = "outage";
+      // No pace, so the check needn't sit out the holds strain brings.
+      localStorage.setItem("banner_plus_pace", "0");
+      localStorage.setItem("banner_plus_searches", "0");
+      await fetch("/throttle?after=0&count=1000&status=500&family=RegistrationHistory");
+      click(byText("button", "Create group", card));
+      await waitFor("the count", () => /^3 students.* · 3 didn't load: click the group to try again/.test(status()), 15000);
+      await fetch("/throttle?after=0&count=0");
+      click(groupRows().filter((r) => /outage/.test(r.textContent))[0].children[0]);
+      await waitFor("everyone loaded", () => /^3 students/.test(status()) && !/didn't load/.test(status()) &&
+        S.everyone.length === 3 && S.everyone.every((x) => x.history && x.history.length), 20000);
       return true;
     """),
 
@@ -3678,6 +3748,9 @@ INTERNAL = {"a term is current until a few days after its exams",
             "a group's students on a class list already loaded need no search, however small the group",
             "searches don't wait for a record to finish loading",
             "answers turning slow slow the console down, as errors do",
+            "a student clicked while a group loads is asked about ahead of the rest",
+            "a student a moment's trouble left out is asked again before the load ends",
+            "students whose records won't load are counted, and opening the group again asks again",
             "signed out in the middle of searching, the search limit drops below where it was",
             "a group asks Banner nothing it has already answered this session",
             "a student with no photo is asked once, once the photo route has worked",

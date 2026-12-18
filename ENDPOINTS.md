@@ -345,6 +345,15 @@ quarters of the searches in the minute before (`learnSearchLimit`), never
 below 120, and is kept in Settings. A group's students on any class list
 already loaded this session are taken from it whatever the group's size.
 
+The 739-student group still had trouble with all of that, so the console is
+now tuned for groups up to 300 (`GROUP_CAP_DEFAULT` in `60-groups.js`, under a
+new storage key so a limit lifted for testing comes back down). A load asks
+once more for students whose search or record failed, unless a page came
+back in place of a record. And a click goes first (`urgently` in
+`20-api.js`): what a click asks for goes ahead of what a load has waiting
+for a slot, for the lane and for a search's turn, and a search the load has
+waiting for the clicked student moves to the front (`searchHurry`).
+
 There is no batch route to lean on instead. Outside a class list, a student
 is one `searchResults`, one `fetchRegistrationHistory` and one
 `studentContactCard` each; `searchResults` takes one `id`, and a partial search

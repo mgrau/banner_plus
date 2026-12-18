@@ -69,10 +69,13 @@ function esc(s) {
   });
 }
 
+/* A pool keeps the urgency of whoever started it (urgently, in 20-api): the
+ * later items are started from a .then, which would otherwise lose it. */
 function pool(items, limit, worker, onProgress) {
   return new Promise(function (resolve) {
     var out = new Array(items.length), i = 0, done = 0;
     if (!items.length) return resolve(out);
+    var more = keepUrgency(function () { next(); });
     function next() {
       if (i >= items.length) return;
       var idx = i++;
@@ -81,7 +84,7 @@ function pool(items, limit, worker, onProgress) {
         .then(function () {
           done++;
           if (onProgress) onProgress(done, items.length);
-          if (done === items.length) resolve(out); else next();
+          if (done === items.length) resolve(out); else more();
         });
     }
     for (var c = 0; c < Math.min(limit, items.length); c++) next();

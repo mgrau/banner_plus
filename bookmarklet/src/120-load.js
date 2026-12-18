@@ -117,7 +117,8 @@ function setStudents(list, label, source, emptyMessage) {
     return;
   }
 
-  var filling = list.some(function (s) { return s.fromGroup && !s.filled; })
+  // Not filled, or filled without a record: opening the group again retries.
+  var filling = list.some(function (s) { return s.fromGroup && (!s.filled || !s.history); })
     ? fillIn(list, mine, groupsIn(source)) : Promise.resolve(0);
 
   /* A group's students are asked about in the order Banner expects: the
@@ -180,6 +181,10 @@ function setStudents(list, label, source, emptyMessage) {
     if (source.overlap) msg += " · " + source.overlap + " in more than one";
     if (source.skipped) msg += " · " + source.skipped + " more past the group limit in Settings";
     if (lost) msg += " · " + lost + " not found in Banner";
+    var failed = S.everyone.filter(function (s) {
+      return s.fromGroup && (s.found === null || (s.found && !s.history));
+    }).length;
+    if (failed) msg += " · " + failed + " didn't load: click the group to try again";
     if (photoDiag.tried && !photoDiag.ok) {
       msg += " · no photos (HTTP " + photoDiag.lastStatus + ", " +
              (photoDiag.lastType || "no content-type") + ")";
@@ -284,13 +289,24 @@ function fillIn(list, mine, groups) {
       if (seeded) drawSoon(mine);
       todo = todo.filter(function (s) { return s.found === null || (s.found && !s.history); });
       if (!todo.length) return;
-      return pool(todo, CONCURRENCY, function (s) {
+      var one = function (s) {
         if (mine !== viewSeq) return;
         return findStudent(s).then(function (ok) {
           if (ok && !s.history && mine === viewSeq) return historyIn(batch, s, term);
         });
-      }, function (d, t) {
+      };
+      return pool(todo, CONCURRENCY, one, function (d, t) {
         if (mine === viewSeq) { prog("Loading students… " + d + "/" + t, d, t); drawSoon(mine); }
+      }).then(function () {
+        /* Once more for anyone a moment's trouble left out: a search or a
+         * record that failed, while Banner strained and the pace held. Not
+         * after a page in place of a record (batch.stopped), which is most
+         * likely the sign-in page. */
+        var again = todo.filter(function (s) { return s.found === null || (s.found && !s.history); });
+        if (mine !== viewSeq || !again.length || batch.stopped || signedOut.out) return;
+        return pool(again, CONCURRENCY, one, function (d, t) {
+          if (mine === viewSeq) prog("Asking again for " + t + "… " + d + "/" + t, d, t);
+        });
       });
     }).then(function () {
       if (mine !== viewSeq) return 0;
@@ -513,7 +529,8 @@ function openSection(sec) {
   var part = sectionPart(sec), mine = newView();
   S.activeTerm = part.term;
   S.activeLabel = part.termLabel;
-  fetchRoster(S.activeTerm, sec.crn).then(function (list) {
+  // A click: ahead of what the last view still had waiting.
+  urgently(function () { return fetchRoster(S.activeTerm, sec.crn); }).then(function (list) {
     if (mine !== viewSeq) return;
     setStudents(list, part.label, part);
   }).catch(function (e) {
@@ -589,12 +606,12 @@ function openSeveral(parts) {
   taskBegin("Loading " + parts.length + " rosters…");
   var order = parts.filter(function (p) { return p.kind === "section"; })
     .concat(parts.filter(function (p) { return p.kind === "group"; }));
-  pool(order, 3, function (p) {
+  urgently(function () { return pool(order, 3, function (p) {
     if (p.kind === "section")
       return fetchRoster(p.term, p.crn).catch(function () { return []; });
     var g = S.groups.filter(function (x) { return x.name === p.name; })[0];
     return Promise.resolve(g ? groupStudents(g) : []);
-  }, function (d, t) { prog("Rosters… " + d + "/" + t, d, t); }).then(function (lists) {
+  }, function (d, t) { prog("Rosters… " + d + "/" + t, d, t); }); }).then(function (lists) {
     if (mine !== viewSeq) return;
     var seen = {}, merged = [], rows = 0, skipped = 0;
     (lists || []).forEach(function (l, i) {
