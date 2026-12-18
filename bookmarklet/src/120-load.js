@@ -136,6 +136,12 @@ function setStudents(list, label, source, emptyMessage) {
     var needCard = S.everyone.filter(function (s) {
       return (!s.majors || !s.majors.length || s.majors[0] === "\u2014") && !s.cardTried && askable(s);
     });
+    // In the order on screen, so the rows in sight get their majors first.
+    var at = {};
+    shownOrder.forEach(function (s, i) { at[s.key] = i; });
+    needCard.sort(function (a, b) {
+      return (a.key in at ? at[a.key] : 1e9) - (b.key in at ? at[b.key] : 1e9);
+    });
     return pool(needCard, CONCURRENCY, function (s) {
       var term = s.term || curTerm();
       s.cardTried = true;
@@ -323,16 +329,19 @@ function fillIn(list, mine, groups) {
   return p;
 }
 
-/* A big group's students who are on one of your class lists this term need
- * no search: the list gives their record handle, major, email and level, and
- * a student on it is one Banner will show a contact card and photo for. A
- * list is one request for a whole section, so it is asked only when there
- * are enough students to look up to be worth it (SEED.at). */
+/* A group's students who are on one of your class lists this term need no
+ * search: the list gives their record handle, major, email and level, and a
+ * student on it is one Banner will show a contact card and photo for. Lists
+ * already loaded this session cost nothing, so they are always used. The
+ * rest are a request a section, asked only when there are enough students to
+ * look up to be worth it (SEED.at). */
 var SEED = { at: 20 };   // an object, so a check can lower it
 function seedFromRosters(ask, term) {
-  if (ask.length < SEED.at) return Promise.resolve(0);
+  if (!ask.length) return Promise.resolve(0);
+  var all = ask.length >= SEED.at;
   var mine = S.allSections.filter(function (x) {
-    return x.crn && String(x.term || S.term) === String(term);
+    return x.crn && String(x.term || S.term) === String(term) &&
+      (all || rosterKept[String(term) + ":" + x.crn]);
   });
   if (!mine.length) return Promise.resolve(0);
   return pool(mine, CONCURRENCY, function (x) { return keptRoster(term, x.crn); })

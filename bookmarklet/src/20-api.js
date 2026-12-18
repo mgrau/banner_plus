@@ -42,27 +42,40 @@ var FETCH_AT_ONCE = 6, fetchWaiting = [], fetchBusy = 0;
 
 /* ---- Pacing -----------------------------------------------------------------
  *
- * Banner has ended the session twice, near request 3,700 and 3,800. One of
- * those tabs had just sent 2,064 requests in a minute; another went to 3,500
- * at 17 a second with no trouble. So the limit is either a rate or a total
- * per session, and the console guards against both:
+ * As fast as Banner will take, and slower at the first sign it is straining.
  *
- * - A pace: requests leave no faster than PACE_DEFAULT a second, whoever
- *   asks. The first sign of strain (a 429, a 5xx, or no answer) halves it and holds every request for
- *   PACE_COOL; then each PACE_CLEAN answers with data earn back one a
- *   second, up to the setting. The 5,218-request tab saw an HTTP 500 first
- *   and the sign-in page only after, so the warning is there to heed.
+ * - A pace: no faster than PACE_DEFAULT a second overall, whoever asks. A tab
+ *   has sent 3,500 requests at 17 a second without trouble, so this is a
+ *   ceiling for a runaway, not a brake.
+ * - Searches have their own, SEARCH_DEFAULT a minute (searchTurn). Three
+ *   sessions Banner ended began with an HTTP 500 from the student search, one
+ *   after 433 searches in a minute, while records, cards and photos answered
+ *   fine; at 120 a minute a 739-student group loaded without trouble.
+ * - Strain (paceSlow) halves both and holds everything for PACE_COOL: a 429,
+ *   a 5xx, no answer, or a route whose answers have become much slower than
+ *   its first ones (noteSpeed). The last session ended five requests after its
+ *   first 500, too late to back off from, so slowness is watched as the
+ *   earlier warning. Then clean answers earn the speed back, a little at a
+ *   time, up to the settings.
+ * - Learned: when Banner signs the user out anyway, the search limit drops to
+ *   three quarters of the searches in the minute before (learnSearchLimit),
+ *   and is kept, so the next session stays under where this one ended.
  * - A budget: after BUDGET_DEFAULT requests in a session the console pauses
  *   and asks before going on (onPace), rather than running into a limit that
  *   ends the session for every Banner tab at once.
  *
- * Banner has no batch routes for students outside a class list (one search,
- * one registration history, one contact card each), so sending fewer and
- * slower is all there is. Both are in Settings; 0 turns either off. */
-var PACE_KEY = "banner_plus_pace", PACE_DEFAULT = 10, PACE_COOL = 5000, PACE_CLEAN = 25;
+ * All three limits are in Settings; 0 turns one off. */
+var PACE_KEY = "banner_plus_pace", PACE_DEFAULT = 20, PACE_COOL = 5000, PACE_CLEAN = 25;
 var BUDGET_KEY = "banner_plus_budget", BUDGET_DEFAULT = 3000;
 var pace = { rate: null, next: 0, hold: 0, clean: 0, lastSlow: 0, slowed: 0, timer: null,
-             sent: 0, allow: null, paused: false, watchers: [] };
+             sent: 0, allow: null, paused: false, watchers: [], why: [] };
+
+/* Searches a minute. Halved by strain down to SEARCH_LEAST; ten clean
+ * searches earn back SEARCH_STEP. A sign-out lowers the setting itself, but
+ * never below SEARCH_FLOOR, the rate a 739-student group loaded at. */
+var SEARCH_KEY = "banner_plus_searches", SEARCH_DEFAULT = 300, SEARCH_FLOOR = 120;
+var SEARCH_LEAST = 30, SEARCH_STEP = 30, SEARCH_CLEAN = 10;
+var SEARCH = { rate: null, next: 0, clean: 0, learned: null };
 
 function storedCount(key, dflt) {
   var n;
@@ -72,6 +85,7 @@ function storedCount(key, dflt) {
 }
 function paceMax() { return storedCount(PACE_KEY, PACE_DEFAULT); }
 function requestBudget() { return storedCount(BUDGET_KEY, BUDGET_DEFAULT); }
+function searchMax() { return storedCount(SEARCH_KEY, SEARCH_DEFAULT); }
 function setPaceMax(n) {
   try { localStorage.setItem(PACE_KEY, String(n)); } catch (e) {}
   pace.rate = null;
@@ -82,11 +96,21 @@ function setRequestBudget(n) {
   pace.allow = null;
   fetchPump();
 }
+function setSearchMax(n) {
+  try { localStorage.setItem(SEARCH_KEY, String(n)); } catch (e) {}
+  SEARCH.rate = null;
+}
 function paceRate() {
   var m = paceMax();
   if (!m) return 0;
   if (pace.rate === null || pace.rate > m) pace.rate = m;
   return pace.rate;
+}
+function searchRate() {
+  var m = searchMax();
+  if (!m) return 0;
+  if (SEARCH.rate === null || SEARCH.rate > m) SEARCH.rate = m;
+  return SEARCH.rate;
 }
 // How many may be sent before asking: the budget, from where it was last granted.
 function paceAllow() {
@@ -103,6 +127,15 @@ function paceGoOn() {
   pace.paused = false;
   paceTell();
   fetchPump();
+}
+
+// A search's turn: spaced at the search rate, and held while Banner strains.
+function searchTurn() {
+  var rate = searchRate(), now = Date.now();
+  if (!rate) return Promise.resolve();
+  var at = Math.max(now, SEARCH.next);
+  SEARCH.next = at + 60000 / rate;
+  return at > now ? pause(at - now) : Promise.resolve();
 }
 
 function fetchSlot() {
@@ -130,22 +163,78 @@ function fetchPump() {
     fetchWaiting.shift()();
   }
 }
-/* Strain: slow to half, and hold everything a while. Several requests are
- * out at once, so one bad stretch answers several times; it is one slowing. */
+/* Strain: slow both to half, and hold everything a while. Several requests
+ * are out at once, so one bad stretch answers several times; it is one
+ * slowing. */
 function paceSlow(why) {
-  var now = Date.now(), rate = paceRate();
-  if (!rate || now - pace.lastSlow < PACE_COOL) return;
+  var now = Date.now(), rate = paceRate(), sr = searchRate();
+  if ((!rate && !sr) || now - pace.lastSlow < PACE_COOL) return;
   pace.lastSlow = now;
-  pace.rate = Math.max(1, Math.floor(rate / 2));
-  pace.hold = now + PACE_COOL;
-  pace.clean = 0;
   pace.slowed++;
-  console.warn("[console] Slowed to " + pace.rate + " requests a second after " + why + ".");
+  if (pace.why.length < 5) pace.why.push(why);
+  pace.clean = 0; SEARCH.clean = 0;
+  if (rate) { pace.rate = Math.max(1, Math.floor(rate / 2)); pace.hold = now + PACE_COOL; }
+  if (sr) {
+    SEARCH.rate = Math.max(SEARCH_LEAST, Math.floor(sr / 2));
+    SEARCH.next = Math.max(SEARCH.next, now + PACE_COOL);
+  }
+  console.warn("[console] Slowed to " + (rate ? pace.rate + " requests a second" : "no pace") +
+    (sr ? " and " + SEARCH.rate + " searches a minute" : "") + " after " + why + ".");
 }
-function paceClean() {
+function paceClean(family) {
+  if (SEARCH.rate !== null && /searchResults$/.test(family) && ++SEARCH.clean >= SEARCH_CLEAN) {
+    SEARCH.clean = 0;
+    SEARCH.rate = Math.min(searchMax(), SEARCH.rate + SEARCH_STEP);
+  }
   if (pace.rate === null || ++pace.clean < PACE_CLEAN) return;
   pace.clean = 0;
   if (pace.rate < paceMax()) pace.rate++;
+}
+
+/* How long each route takes to answer, from the request leaving to Banner's
+ * reply. A route's first SPEED_BASE answers set what it usually takes; when
+ * the last SPEED_RECENT, by their median, take SLOW_TIMES as long and at
+ * least SLOW_MARGIN more, Banner is straining, whatever the status says.
+ * Every time is kept (up to a limit) for the log. */
+var SPEED_BASE = 10, SPEED_RECENT = 5, SLOW_TIMES = 3, SLOW_MARGIN = 750;
+var speed = {};
+
+function median(a) {
+  var b = a.slice().sort(function (x, y) { return x - y; });
+  return b.length ? b[Math.floor(b.length / 2)] : 0;
+}
+
+function noteSpeed(family, ms) {
+  var s = speed[family] || (speed[family] = { all: [], recent: [], base: null, slow: 0 });
+  if (s.all.length < 20000) s.all.push(ms);
+  if (s.base === null) {
+    if (s.all.length >= SPEED_BASE) s.base = median(s.all);
+    return;
+  }
+  s.recent.push(ms);
+  if (s.recent.length > SPEED_RECENT) s.recent.shift();
+  var m = median(s.recent);
+  if (s.recent.length === SPEED_RECENT && m >= SLOW_TIMES * s.base && m >= s.base + SLOW_MARGIN) {
+    s.recent = [];
+    s.slow++;
+    paceSlow(family + " answering in " + took(m) + ", from " + took(s.base));
+  }
+}
+
+/* Signed out with searches going: the limit drops to three quarters of the
+ * searches sent in the minute before, kept in Settings for the next session.
+ * Fewer than SEARCH_FLOOR in that minute says the searches were not what
+ * ended it (an idle session times out too), so nothing is learned. */
+function learnSearchLimit() {
+  var L = reqLog, now = Date.now(), n = 0;
+  for (var i = L.times.length - 1; i >= 0 && now - L.times[i] <= 60000; i--)
+    if (/searchResults$/.test(L.fams[i])) n++;
+  var m = searchMax(), to = Math.max(SEARCH_FLOOR, Math.floor(n * 0.75));
+  if (n < SEARCH_FLOOR || (m && to >= m)) return;
+  setSearchMax(to);
+  SEARCH.learned = { from: n, to: to };
+  console.warn("[console] Signed out after " + n + " searches in a minute: searches are now " +
+    "kept to " + to + " a minute (Settings).");
 }
 
 /* Signed out. Once a session ends, Banner answers every request with its
@@ -168,6 +257,7 @@ var SESSION_PROBES = { "studentPagesCommonSearch/fetchTerms": 1, "courseList/cou
 
 function signOut(family, n, r) {
   signedOut.out = true;
+  learnSearchLimit();
   noteTrouble(family, "signed out", n, true, landedOn(r));
   console.warn("[console] " + SIGNED_OUT + ". Stopped asking " + rateReport(Date.now()));
   signedOut.watchers.forEach(function (fn) { try { fn(); } catch (e) {} });
@@ -184,9 +274,12 @@ function probeSession(family, n, r) {
   }, function () { signedOut.probing = false; });
 }
 /* After a sign-out, the next session starts with a whole budget, and at the
- * full pace. */
+ * full pace: the search limit already learned from this one. */
 function trySignedIn() {
-  if (signedOut.out) { pace.allow = pace.sent + (requestBudget() || Infinity); pace.rate = null; }
+  if (signedOut.out) {
+    pace.allow = pace.sent + (requestBudget() || Infinity);
+    pace.rate = null; SEARCH.rate = null;
+  }
   signedOut.out = false;
   signedOut.streak = 0;
 }
@@ -214,8 +307,10 @@ function sendFetch(family, url, opts, wantPage) {
   var f = L.byFam[family] || (L.byFam[family] =
     { asked: 0, data: 0, pages: 0, refused: {}, redirected: 0, lost: 0 });
   f.asked++;
+  var sent = Date.now();
   return fetch(url, opts).then(function (r) {
     L.inFlight--;
+    r.bpTook = Date.now() - sent;
     // What was asked, for probeSession to ask again; kept in memory only.
     r.bpRequest = { url: url, opts: opts };
     r.bpMethod = (opts && opts.method) || "GET";
@@ -245,6 +340,8 @@ function pushback(family, r, wantPage) {
 }
 
 function secs(ms) { return (ms / 1000).toFixed(1) + " s"; }
+// How long an answer took: milliseconds under a second.
+function took(ms) { return ms < 1000 ? Math.round(ms) + " ms" : secs(ms); }
 
 function rateReport(now) {
   var L = reqLog, t = L.times, last10 = 0, last60 = 0, busiest = 0, by = {}, j = 0;
@@ -285,7 +382,7 @@ function noteAnswer(family, r, wantPage, n) {
     }
   } else if (r.ok && !html) {
     signedOut.streak = 0;
-    if (!why) paceClean();
+    if (!why && family !== "probe") { paceClean(family); noteSpeed(family, r.bpTook); }
     if (!wantPage && family !== "probe" && /^GET$/i.test((r.bpMethod || "GET")) && SESSION_PROBES[family])
       signedOut.good = r.bpRequest;
   }
@@ -372,11 +469,14 @@ function requestReport() {
         (t.to ? ", to " + t.to : "") + ")";
     }).join("; ") + (L.trouble.length > 12 ? "; …" : "") + ".");
   }
-  var pm = paceMax(), pb = requestBudget();
+  var pm = paceMax(), pb = requestBudget(), sm = searchMax();
   out.push("Pace: " + (pm ? "at most " + pm + " a second" +
       (pace.slowed ? ", slowed " + pace.slowed + " time" + (pace.slowed === 1 ? "" : "s") +
        ", now " + paceRate() : "") : "no limit") +
+    ". Searches: " + (sm ? "at most " + sm + " a minute, now " + searchRate() : "no limit") +
+    (SEARCH.learned ? " (lowered after " + SEARCH.learned.from + " in the minute before a sign-out)" : "") +
     ". Budget: " + (pb ? pb + " a session" + (pace.paused ? ", paused at " + pace.sent : "") : "no limit") + ".");
+  if (pace.why.length) out.push("Slowed for: " + pace.why.join("; ") + (pace.slowed > pace.why.length ? "; …" : "") + ".");
   if (hostLog.answers)
     out.push("Student Self-Service, through the Banner Plus tab there: " + hostLog.made +
       " requests for " + hostLog.answers + " answers" +
@@ -389,6 +489,10 @@ function requestReport() {
     Object.keys(f.refused).forEach(function (st) { bits.push("HTTP " + st + " ×" + f.refused[st]); });
     if (f.redirected) bits.push(f.redirected + " redirected");
     if (f.lost) bits.push(f.lost + " no answer");
+    var sp = speed[k];
+    if (sp && sp.all.length) bits.push("answered in " + took(median(sp.all)) + " typically" +
+      (sp.base !== null ? ", " + took(sp.base) + " at first" : "") +
+      ", " + took(median(sp.all.slice(-20))) + " lately, slowest " + took(Math.max.apply(null, sp.all)));
     out.push("  " + k + ": " + bits.join(", "));
   });
   return out.join("\n");
@@ -566,8 +670,11 @@ function postJSON(family, body) {
  * often a classmate's, and asking again failed the same way while photos and
  * other records were still loading. So a history request waits until nothing
  * else about a student is in flight, and nothing about a student starts until
- * it is answered. The rest (photos, contact cards, curriculum, student search)
- * still run side by side with each other, as before.
+ * it is answered. The rest (photos, contact cards, curriculum) still run side
+ * by side with each other, as before. A student search is not in the lane:
+ * it names nobody, and returns a list (lookupByUIN). That it leaves Banner's
+ * current student alone is inferred from what it is, as the current student
+ * itself is inferred from the symptom.
  *
  * First come, first served: a request waiting its turn is not overtaken, so a
  * stream of photos cannot hold a history request off indefinitely. A job must

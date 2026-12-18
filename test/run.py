@@ -103,6 +103,14 @@ const groupRows = () =>
  * status line waits for this first. */
 const booted = () => waitFor("boot to finish", () => sectionRows().length >= 1);
 
+/* The class lists this tab has loaded, forgotten: a group opened now is one
+ * opened in a fresh tab, whose students have to be searched for rather than
+ * found on a list already here (seedFromRosters). Internal checks only. */
+const forgetClassLists = () => {
+  const k = window.__bp.rosterKept;
+  Object.keys(k).forEach((x) => { delete k[x]; });
+};
+
 async function openFall101() {
   await booted();
   click(sectionRows().filter((r) => /PHYS 101/.test(text(r)))[0]);
@@ -1839,7 +1847,7 @@ CHECKS = [
       await waitFor("the drawer", () => drawer().style.visibility === "visible");
       const box = drawer().querySelector("[data-bc-pace-max]");
       if (!box) return "no pace in Settings";
-      if (box.value !== "10") return "the pace starts at " + box.value;
+      if (box.value !== "20") return "the pace starts at " + box.value;
       box.value = "4"; box.dispatchEvent(new Event("change"));
       if (localStorage.getItem("banner_plus_pace") !== "4") return "the pace was not kept";
       click(containing("button", "×", drawer())[0]);
@@ -1943,7 +1951,9 @@ CHECKS = [
       if (youTeach("202610", "10005")) return "MATH 212 is yours";
       if (youTeach("202520", "10001")) return "PHYS 101 is yours in another term";
       // Mary-Jo's record has MATH 212, which isn't yours, after PHYS 101,
-      // which is: her CRN must be PHYS 101's.
+      // which is: her CRN must be PHYS 101's. Not found on the list already
+      // loaded, which would give her admit term with no curriculum call.
+      forgetClassLists();
       const cards = $$("img", main()).map((i) => i.parentNode);
       const tickOf = (c) => Array.from(c.children).filter((n) => n.title === "Select")[0];
       cards.filter((c) => /Mary-Jo/.test(text(c))).forEach((c) => click(tickOf(c)));
@@ -1974,6 +1984,15 @@ CHECKS = [
       const { reqLog } = window.__bp;
       const asked = (f) => (reqLog.byFam[f] || { asked: 0 }).asked;
       const times0 = asked("sectionDetails/getFacultyMeetingTimes");
+      forgetClassLists();
+      // Searches at the limit in Settings, here 120 a minute.
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      const box = drawer().querySelector("[data-bc-search-max]");
+      if (!box) return "no search limit in Settings";
+      if (box.value !== "300") return "searches start at " + box.value + " a minute";
+      box.value = "120"; box.dispatchEvent(new Event("change"));
+      click(containing("button", "×", drawer())[0]);
       const cards = $$("img", main()).map((i) => i.parentNode);
       cards.forEach((c) => click(Array.from(c.children).filter((n) => n.title === "Select")[0]));
       click(containing("button", "New group", side())[0]);
@@ -1990,11 +2009,115 @@ CHECKS = [
         return search.length + " searches, " + hist.length + " records";
       if (hist[0] > search[search.length - 1]) return "every search came before the first record: " + fams.join(", ");
       for (let i = 1; i < search.length; i++)
-        if (at[search[i]] - at[search[i - 1]] < 450) return "searches " + (at[search[i]] - at[search[i - 1]]) + " ms apart";
+        if (at[search[i]] - at[search[i - 1]] < 470) return "searches " + (at[search[i]] - at[search[i - 1]]) + " ms apart at 120 a minute";
       if (asked("sectionDetails/getFacultyMeetingTimes") !== times0) return "meeting times asked for the table";
       // A student's pane shows their schedule, so it asks.
       click($$("img", main()).map((i) => i.parentNode).filter((c) => /Jane A Doe/.test(text(c)))[0]);
       await waitFor("meeting times for the pane", () => asked("sectionDetails/getFacultyMeetingTimes") > times0, 9000);
+      return true;
+    """),
+
+    ("a group's students on a class list already loaded need no search, however small the group", r"""
+      await openFall101();
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
+      const { reqLog } = window.__bp;
+      const asked = (k) => Object.keys(reqLog.byFam).filter((f) => f.indexOf(k) >= 0)
+        .reduce((a, f) => a + reqLog.byFam[f].asked, 0);
+      const before = [asked("searchResults"), asked("classList/classListDetail")];
+      const mj = $$("img", main()).map((i) => i.parentNode).filter((c) => /Mary-Jo/.test(text(c)))[0];
+      click(Array.from(mj.children).filter((n) => n.title === "Select")[0]);
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 1 student"))).parentNode;
+      $$("input", card)[0].value = "from the list";
+      click(byText("button", "Create group", card));
+      await waitFor("the group loaded", () => /^1 student/.test(status()) &&
+        groupRows().some((r) => highlighted(r) && /from the list/.test(r.textContent)), 12000);
+      if (asked("searchResults") !== before[0]) return (asked("searchResults") - before[0]) + " searches";
+      if (asked("classList/classListDetail") !== before[1]) return "asked for a class list again";
+      const s = window.__bp.S.everyone[0];
+      if (!s.history || !s.history.length) return "her record didn't load";
+      return true;
+    """),
+
+    ("searches don't wait for a record to finish loading", r"""
+      await openFall101();
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
+      const { reqLog } = window.__bp;
+      forgetClassLists();
+      // Jane's record takes a second and a half; the others' searches go
+      // out meanwhile.
+      await fetch("/slow-history?uin=01234567");
+      const cards = $$("img", main()).map((i) => i.parentNode);
+      cards.forEach((c) => click(Array.from(c.children).filter((n) => n.title === "Select")[0]));
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 3 students"))).parentNode;
+      $$("input", card)[0].value = "side by side";
+      const n0 = reqLog.n;
+      click(byText("button", "Create group", card));
+      await waitFor("the group loaded", () => /^3 students/.test(status()), 15000);
+      const fams = reqLog.fams.slice(n0), at = reqLog.times.slice(n0);
+      const h = fams.map((f, i) => /RegistrationHistory/.test(f) ? at[i] : null).filter((x) => x !== null);
+      const q = fams.map((f, i) => /searchResults/.test(f) ? at[i] : null).filter((x) => x !== null);
+      // Some record took 1.5 s; a search left while it was out.
+      const during = h.some((t) => q.some((u) => u > t + 100 && u < t + 1400));
+      if (!during) return "no search while a record loaded: searches " + q.map((u) => u - at[0]) +
+        ", records " + h.map((t) => t - at[0]);
+      const own = { "01234567": "MATH 211", "01234568": "PHYS 420", "01234569": "CHEM 121" };
+      for (const s of S.everyone) {
+        const courses = (s.history || []).map((c) => c.course);
+        if (courses.indexOf(own[s.uin]) < 0) return s.name + " got " + (courses.join(", ") || "nothing");
+      }
+      return true;
+    """),
+
+    ("answers turning slow slow the console down, as errors do", r"""
+      await booted();
+      const { pace, SEARCH, noteSpeed, reqLog } = window.__bp;
+      const searches = "studentPagesCommonSearch/searchResults";
+      for (let i = 0; i < 10; i++) noteSpeed(searches, 200);
+      for (let i = 0; i < 4; i++) noteSpeed(searches, 400);
+      if (pace.slowed) return "slowed by answers only twice as slow";
+      for (let i = 0; i < 5; i++) noteSpeed(searches, 1500);
+      if (pace.slowed !== 1) return "slowed " + pace.slowed + " times";
+      if (pace.rate !== 10) return "pace " + pace.rate + " from 20";
+      if (SEARCH.rate !== 150) return "searches " + SEARCH.rate + " a minute from 300";
+      if (SEARCH.next < Date.now() + 4000) return "searches not held";
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      const log = text(drawer().querySelector("[data-bc-reqlog]"));
+      if (!/Slowed for: studentPagesCommonSearch\/searchResults answering in 1\.5 s, from 200 ms/.test(log))
+        return "the log: " + log;
+      return true;
+    """),
+
+    ("signed out in the middle of searching, the search limit drops below where it was", r"""
+      await booted();
+      click(sectionRows().filter((r) => /PHYS 226/.test(text(r)))[0]);
+      await waitFor("PHYS 226", () => /^2 students/.test(status()), 9000);
+      const { reqLog } = window.__bp;
+      forgetClassLists();
+      const linh = $$("img", main()).map((i) => i.parentNode).filter((c) => /Linh/.test(text(c)))[0];
+      click(Array.from(linh.children).filter((n) => n.title === "Select")[0]);
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 1 student"))).parentNode;
+      $$("input", card)[0].value = "just Linh";
+      // As if the last minute had seen 200 searches.
+      const now = Date.now();
+      for (let i = 0; i < 200; i++) { reqLog.times.push(now - i * 100); reqLog.fams.push("studentPagesCommonSearch/searchResults"); }
+      await fetch("/throttle?after=0&count=1000");
+      click(byText("button", "Create group", card));
+      await waitFor("the signed-out message", () => /^Banner has signed you out/.test(status()), 12000);
+      // Three quarters of the 200, and of the few real searches with them.
+      const kept = localStorage.getItem("banner_plus_searches");
+      if (!/^1[56]\d$/.test(kept || "")) return "the limit is " + kept;
+      click(containing("button", "⚙")[0]);
+      await waitFor("the drawer", () => drawer().style.visibility === "visible");
+      if (drawer().querySelector("[data-bc-search-max]").value !== kept)
+        return "Settings shows " + drawer().querySelector("[data-bc-search-max]").value;
+      const log = text(drawer().querySelector("[data-bc-reqlog]"));
+      if (!new RegExp("Searches: at most " + kept + " a minute, now " + kept +
+                      " \\(lowered after 2\\d\\d in the minute before a sign-out\\)").test(log))
+        return "the log: " + log;
       return true;
     """),
 
@@ -2056,6 +2179,7 @@ CHECKS = [
       const cards = $$("img", main()).map((i) => i.parentNode);
       const tickOf = (c) => Array.from(c.children).filter((n) => n.title === "Select")[0];
       cards.forEach((c) => click(tickOf(c)));
+      forgetClassLists();
       const make = async (name) => {
         click(containing("button", "New group", side())[0]);
         const card = (await waitFor("the editor", () => byText("div", "New group from 3 students"))).parentNode;
@@ -3551,6 +3675,11 @@ CHECKS = [
 INTERNAL = {"a term is current until a few days after its exams",
             "a group loads each student's record straight after finding them, with searches spaced and no meeting times",
             "a big group's students on your class lists are found there, with no search or contact card",
+            "a group's students on a class list already loaded need no search, however small the group",
+            "searches don't wait for a record to finish loading",
+            "answers turning slow slow the console down, as errors do",
+            "signed out in the middle of searching, the search limit drops below where it was",
+            "a group asks Banner nothing it has already answered this session",
             "a student with no photo is asked once, once the photo route has worked",
             "requests leave no faster than the pace in Settings, and slow down when Banner strains",
             "after the request budget the console pauses until Keep going",
@@ -3634,7 +3763,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace, levelOf, reqLog, pace, SEED, SEARCH };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace, levelOf, reqLog, pace, SEED, SEARCH, speed, rosterKept, noteSpeed };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
