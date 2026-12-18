@@ -1849,7 +1849,7 @@ CHECKS = [
       click(sectionRows().filter((r) => /PHYS 101/.test(text(r)))[0]);
       await waitFor("PHYS 101", () => /^3 students/.test(status()), 15000);
       const t = reqLog.times.slice(n0);
-      if (t.length < 6) return "only " + t.length + " requests to time";
+      if (t.length < 5) return "only " + t.length + " requests to time";
       for (let i = 0; i + 4 < t.length; i++)
         if (t[i + 4] - t[i] < 950) return "five requests in " + (t[i + 4] - t[i]) + " ms at 4 a second";
 
@@ -1965,6 +1965,88 @@ CHECKS = [
       if (!/studentDetails\/curriculum: \d+ asked, 1 data, HTTP 403 ×\d/.test(log)) return "the refusal is not counted: " + log;
       if (/First trouble/.test(log)) return "a refusal was taken for trouble: " + log;
       if (/Banner gave trouble/.test(status())) return "status: " + status();
+      return true;
+    """),
+
+    ("a group loads each student's record straight after finding them, with searches spaced and no meeting times", r"""
+      await openFall101();
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
+      const { reqLog } = window.__bp;
+      const asked = (f) => (reqLog.byFam[f] || { asked: 0 }).asked;
+      const times0 = asked("sectionDetails/getFacultyMeetingTimes");
+      const cards = $$("img", main()).map((i) => i.parentNode);
+      cards.forEach((c) => click(Array.from(c.children).filter((n) => n.title === "Select")[0]));
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 3 students"))).parentNode;
+      $$("input", card)[0].value = "one at a time";
+      const n0 = reqLog.n;
+      click(byText("button", "Create group", card));
+      await waitFor("the group loaded", () => /^3 students/.test(status()), 15000);
+      const fams = reqLog.fams.slice(n0), at = reqLog.times.slice(n0);
+      const search = [], hist = [];
+      fams.forEach((f, i) => { if (/searchResults/.test(f)) search.push(i); if (/RegistrationHistory/.test(f)) hist.push(i); });
+      // The first lookup also finds which search Banner takes, so may be two.
+      if (search.length < 3 || search.length > 4 || hist.length !== 3)
+        return search.length + " searches, " + hist.length + " records";
+      if (hist[0] > search[search.length - 1]) return "every search came before the first record: " + fams.join(", ");
+      for (let i = 1; i < search.length; i++)
+        if (at[search[i]] - at[search[i - 1]] < 450) return "searches " + (at[search[i]] - at[search[i - 1]]) + " ms apart";
+      if (asked("sectionDetails/getFacultyMeetingTimes") !== times0) return "meeting times asked for the table";
+      // A student's pane shows their schedule, so it asks.
+      click($$("img", main()).map((i) => i.parentNode).filter((c) => /Jane A Doe/.test(text(c)))[0]);
+      await waitFor("meeting times for the pane", () => asked("sectionDetails/getFacultyMeetingTimes") > times0, 9000);
+      return true;
+    """),
+
+    ("a big group's students on your class lists are found there, with no search or contact card", r"""
+      await openFall101();
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
+      const { reqLog, SEED } = window.__bp;
+      SEED.at = 1;
+      const asked = (f) => (reqLog.byFam[f] || { asked: 0 }).asked;
+      const before = ["searchResults", "studentContactCard/retrieveData", "classList/classListDetail"].map((k) =>
+        Object.keys(reqLog.byFam).filter((f) => f.indexOf(k) >= 0).reduce((a, f) => a + asked(f), 0));
+      const cards = $$("img", main()).map((i) => i.parentNode);
+      cards.forEach((c) => click(Array.from(c.children).filter((n) => n.title === "Select")[0]));
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 3 students"))).parentNode;
+      $$("input", card)[0].value = "on my lists";
+      click(byText("button", "Create group", card));
+      await waitFor("the group loaded", () => /^3 students/.test(status()) &&
+        groupRows().some((r) => highlighted(r) && /on my lists/.test(r.textContent)), 15000);
+      const now = ["searchResults", "studentContactCard/retrieveData", "classList/classListDetail"].map((k) =>
+        Object.keys(reqLog.byFam).filter((f) => f.indexOf(k) >= 0).reduce((a, f) => a + asked(f), 0));
+      if (now[0] !== before[0]) return (now[0] - before[0]) + " searches";
+      if (now[1] !== before[1]) return (now[1] - before[1]) + " contact cards";
+      if (now[2] <= before[2]) return "no class list asked";
+      const names = $$("img", main()).map((i) => text(i.parentNode)).join(" | ");
+      for (const n of ["Jane A Doe", "John Smith", "Mary-Jo O'Brien"])
+        if (names.indexOf(n) < 0) return n + " missing: " + names;
+      // Their records still load, from the handle the list gave.
+      if (!window.__bp.S.everyone.every((x) => x.history && x.history.length)) return "a record didn't load";
+      return true;
+    """),
+
+    ("a student with no photo is asked once, once the photo route has worked", r"""
+      await openFall101();
+      await waitFor("the class to finish loading", () => /^3 students/.test(status()), 9000);
+      const { reqLog } = window.__bp;
+      const asked = (f) => (reqLog.byFam[f] || { asked: 0 }).asked;
+      // Mary-Jo has no photo on file; Jane's and John's have come back, so
+      // the route is known to work.
+      const fallback = asked("classListPicture/picture");
+      const mj = $$("img", main()).map((i) => i.parentNode).filter((c) => /Mary-Jo/.test(text(c)))[0];
+      click(Array.from(mj.children).filter((n) => n.title === "Select")[0]);
+      click(containing("button", "New group", side())[0]);
+      const card = (await waitFor("the editor", () => byText("div", "New group from 1 student"))).parentNode;
+      $$("input", card)[0].value = "no photo";
+      const photos = asked("studentContactCardPicture/picture");
+      click(byText("button", "Create group", card));
+      await waitFor("the group loaded", () => /^1 student/.test(status()) &&
+        groupRows().some((r) => highlighted(r) && /no photo/.test(r.textContent)), 15000);
+      await waitFor("her photo asked for", () => asked("studentContactCardPicture/picture") > photos, 9000);
+      await new Promise((r) => setTimeout(r, 500));
+      if (asked("classListPicture/picture") !== fallback) return "asked the class list's route as well";
       return true;
     """),
 
@@ -3467,6 +3549,9 @@ CHECKS = [
 # These checks reach into the console's own scope, which a bookmarklet
 # does not expose. They run with the IIFE opened up; see harness().
 INTERNAL = {"a term is current until a few days after its exams",
+            "a group loads each student's record straight after finding them, with searches spaced and no meeting times",
+            "a big group's students on your class lists are found there, with no search or contact card",
+            "a student with no photo is asked once, once the photo route has worked",
             "requests leave no faster than the pace in Settings, and slow down when Banner strains",
             "after the request budget the console pauses until Keep going",
             "a student with no admit term counts from the first term on their record",
@@ -3549,7 +3634,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace, levelOf, reqLog, pace };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace, levelOf, reqLog, pace, SEED, SEARCH };\n" + js[i:])
 
 
 def check_script(script: str) -> str:

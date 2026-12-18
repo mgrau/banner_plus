@@ -265,6 +265,17 @@ function fetchRoster(term, crn) {
     });
 }
 
+/* Your class lists, kept for the session, for finding a group's students on
+ * them (seedFromRosters in 120-load). A failure is not kept. */
+var rosterKept = {};
+function keptRoster(term, crn) {
+  var k = term + ":" + crn;
+  return rosterKept[k] || (rosterKept[k] = fetchRoster(term, crn).catch(function () {
+    delete rosterKept[k];
+    return [];
+  }));
+}
+
 /* Photo outcomes are recorded because a missing face gives no error anywhere:
  * every failure path here resolves to null so one bad photo cannot fail a
  * roster, which also means a systematic failure looks identical to a student
@@ -320,13 +331,24 @@ function fetchPhotoAt(attempt) {
   });
 }
 
+/* Once the first route has sent a photo, its 404 is a student with no photo
+ * on file, and the class list's route is not asked the same question. */
+var photoRouteWorks = false;
+
 function fetchPhoto(s) {
   if (!s.uin) { photoDiag.noId++; return Promise.resolve(null); }
   photoDiag.tried++;
   var attempts = photoAttempts(s), i = 0;
   function next() {
     if (i >= attempts.length) return Promise.resolve(null);
-    return fetchPhotoAt(attempts[i++]).then(function (b) { return b; }, function () { return next(); });
+    var first = i === 0;
+    return fetchPhotoAt(attempts[i++]).then(function (b) {
+      if (first) photoRouteWorks = true;
+      return b;
+    }, function (e) {
+      if (first && photoRouteWorks && /HTTP 404/.test(e && e.message)) return null;
+      return next();
+    });
   }
   return aboutStudent(next)
     .then(function (b) {
@@ -354,9 +376,10 @@ function probeOnce(uin, term) {
   function attempt() {
     if (i >= SEARCH_TYPES.length) return Promise.resolve(null);
     var t = SEARCH_TYPES[i++];
-    return postJSON("studentPagesCommonSearch/searchResults",
-      { term: term, id: uin, firstName: "", lastName: "", searchType: t })
-      .then(function (j) { return (j && j.result && j.result.length) ? t : attempt(); }, attempt);
+    return searchTurn().then(function () {
+      return postJSON("studentPagesCommonSearch/searchResults",
+        { term: term, id: uin, firstName: "", lastName: "", searchType: t });
+    }).then(function (j) { return (j && j.result && j.result.length) ? t : attempt(); }, attempt);
   }
   return attempt();
 }
@@ -378,11 +401,25 @@ function resolveSearchType(uin, term) {
   });
 }
 
+/* Searches are spaced out. Both sessions Banner has ended so far began with
+ * an HTTP 500 from this route, one after 433 searches in a minute, the other
+ * after 765, while records, contact cards and photos were answering fine.
+ * Whether Banner minds how many searches or how fast is not known; spaced,
+ * they are also never more than the records being loaded behind them. */
+var SEARCH = { gap: 500, next: 0 };
+function searchTurn() {
+  var now = Date.now(), at = Math.max(now, SEARCH.next);
+  SEARCH.next = at + SEARCH.gap;
+  return at > now ? pause(at - now) : Promise.resolve();
+}
+
 function lookupByUIN(uin, term) {
   return resolveSearchType(uin, term).then(function (st) {
-    return aboutStudent(function () {
-      return postJSON("studentPagesCommonSearch/searchResults",
-        { term: term, id: uin, firstName: "", lastName: "", searchType: st });
+    return searchTurn().then(function () {
+      return aboutStudent(function () {
+        return postJSON("studentPagesCommonSearch/searchResults",
+          { term: term, id: uin, firstName: "", lastName: "", searchType: st });
+      });
     });
   }).then(function (j) {
     var rows = (j && j.result) || [];
@@ -885,23 +922,32 @@ function fetchCourseDetail(termCode, crn) {
  * then times and instructors for that term's sections. Section detail is
  * shared, so the cache means a class of 80 costs a handful of extra calls,
  * not 80. */
-function hydrate(students, term, onProgress) {
-  /* Once Banner has sent a page in place of a record, and sent it again when
-   * asked again, the rest of the batch is not asked: for a group of seven
-   * hundred that would be seven hundred more requests to what is most likely
-   * a sign-in page. Those students are told why, and clicking one asks again,
-   * in a batch of its own. */
+/* One student's record, for a batch. Once Banner has sent a page in place of
+ * a record, and sent it again when asked again, the rest of the batch is not
+ * asked: for a group of seven hundred that would be seven hundred more
+ * requests to what is most likely a sign-in page. Those students are told
+ * why, and clicking one asks again, in a batch of its own. Any other failure
+ * leaves the rest of the batch alone, but is kept, so a pane can say so
+ * instead of drawing an empty record. */
+function historyIn(batch, s, term) {
+  s.historyError = null;
+  if (batch.stopped) { s.historyError = batch.stopped.message; return Promise.resolve([]); }
+  return fetchHistory(s, term, batch).catch(function (e) {
+    s.historyError = String(e.message || e).replace(/ \S+\/\S+$/, "");
+    return [];
+  });
+}
+
+/* times false: the records only. Meeting times are a request a section, and
+ * a group's students are spread over hundreds of sections (256 of one
+ * session's 1,050 requests), for the schedule in a student's pane and the
+ * free-time view, which ask for them when they open. */
+function hydrate(students, term, onProgress, times) {
   var batch = { stopped: null };
   return pool(students, CONCURRENCY, function (s) {
-    // Any other failure leaves the rest of the batch alone, but is kept, so a
-    // pane can say so instead of drawing an empty record.
-    s.historyError = null;
-    if (batch.stopped) { s.historyError = batch.stopped.message; return []; }
-    return fetchHistory(s, term, batch).catch(function (e) {
-      s.historyError = String(e.message || e).replace(/ \S+\/\S+$/, "");
-      return [];
-    });
+    return historyIn(batch, s, term);
   }, onProgress).then(function () {
+    if (times === false) return students;
     var want = {}, jobs = [];
     students.forEach(function (s) {
       (s.history || []).forEach(function (c) {

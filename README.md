@@ -234,7 +234,9 @@ session it pauses, with a **Keep going** button in the bar, because Banner has
 ended sessions near 3,700 (**Pause after this many requests**). 0 turns either
 off. Banner has no way to ask about many students at once outside a class list,
 so a big group is still one search, one registration history and one contact
-card a student; it just arrives more slowly.
+card a student; it just arrives more slowly. Each student is loaded whole
+before the next is looked up, at most two searches a second, and students on
+one of your class lists come from the list without a search or contact card.
 
 A group is on screen at once, from its UINs and the names it remembers, and
 fills in as Banner answers: names, then registrations, majors and photos.
