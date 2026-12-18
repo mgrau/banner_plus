@@ -38,7 +38,7 @@ function printPathwayReport() {
   }
   hydrate(need, curTerm(), function (d, t) {
     prog("Loading registrations… " + d + "/" + t, d, t);
-  }).then(function () {
+  }, false).then(function () {
     openDoc(pathwayReportDoc(group, pathways(), curTerm(), curLabel(), S.source.label), true, w);
     idle("Pathway report: " + group.length + " student" + (group.length === 1 ? "" : "s"));
     if (need.length) renderMain();
@@ -256,62 +256,105 @@ function groupsIn(source) {
   return S.groups.filter(function (g) { return names.indexOf(g.name) >= 0; });
 }
 
-/* A group's students, filled in: the search that finds each one (and gives
- * the handle their record is asked with), then their records, then, for
- * anyone in a section you teach, their curriculum. Whoever the search
- * doesn't find is taken out of the view. Resolves to how many that was.
- * busy says it is under way, so the photo pass leaves the status line to it. */
+/* A group's students, filled in, one at a time from search to record: the
+ * search gives the handle their record is asked with, and the record comes
+ * straight after, rather than every search first. A session Banner ended had
+ * sent 553 searches and loaded 79 records; done this way, whatever loads
+ * before trouble is whole, and the searches go no faster than the records.
+ * Then, for anyone in a section you teach, their curriculum. Whoever the
+ * search doesn't find is taken out of the view. Resolves to how many that
+ * was. busy says it is under way, so the photo pass leaves the status line
+ * to it. */
 function fillIn(list, mine, groups) {
   var mates = list.filter(function (s) { return s.fromGroup; });
-  var ask = mates.filter(function (s) { return s.found === null; });
-  var p = (ask.length
-    ? (taskPhase("Looking up " + ask.length + " students… 0/" + ask.length, 0, 0.4),
-       pool(ask, CONCURRENCY, findStudent, function (d, t) {
-         if (mine === viewSeq) { prog("Looking up students… " + d + "/" + t, d, t); drawSoon(mine); }
-       }))
-    : Promise.resolve()
-  ).then(function () {
-    if (mine !== viewSeq) return 0;
-    rememberNames(groups, mates);
-    var lost = mates.filter(function (s) { return s.found === false; });
-    if (lost.length) {
-      var gone = {};
-      lost.forEach(function (s) { gone[s.key] = 1; delete S.sel[s.key]; });
-      S.everyone = S.everyone.filter(function (s) { return !gone[s.key]; });
-      S.students = S.students.filter(function (s) { return !gone[s.key]; });
-    }
-    redrawKeepingPlace();
-    var found = mates.filter(function (s) { return s.found; });
-    var need = found.filter(function (s) { return !s.history; });
-    if (need.length) taskPhase("Loading records… 0/" + need.length, 0.4, 0.9);
-    return hydrate(need, curTerm(), function (d, t) {
-      if (mine === viewSeq) { prog("Loading records… " + d + "/" + t, d, t); drawSoon(mine); }
+  var term = curTerm(), batch = { stopped: null };
+  var todo = mates.filter(function (s) { return s.found === null || (s.found && !s.history); });
+  // Said at once, before the class lists below: the status line must not go
+  // on showing the view before this one while they load.
+  if (todo.length) taskPhase("Loading " + todo.length + " students… 0/" + todo.length, 0, 0.9);
+  var p = seedFromRosters(mates.filter(function (s) { return s.found === null; }), term)
+    .then(function (seeded) {
+      if (mine !== viewSeq) return;
+      if (seeded) drawSoon(mine);
+      todo = todo.filter(function (s) { return s.found === null || (s.found && !s.history); });
+      if (!todo.length) return;
+      return pool(todo, CONCURRENCY, function (s) {
+        if (mine !== viewSeq) return;
+        return findStudent(s).then(function (ok) {
+          if (ok && !s.history && mine === viewSeq) return historyIn(batch, s, term);
+        });
+      }, function (d, t) {
+        if (mine === viewSeq) { prog("Loading students… " + d + "/" + t, d, t); drawSoon(mine); }
+      });
     }).then(function () {
-      if (mine !== viewSeq) return lost.length;
+      if (mine !== viewSeq) return 0;
+      rememberNames(groups, mates);
+      var lost = mates.filter(function (s) { return s.found === false; });
+      if (lost.length) {
+        var gone = {};
+        lost.forEach(function (s) { gone[s.key] = 1; delete S.sel[s.key]; });
+        S.everyone = S.everyone.filter(function (s) { return !gone[s.key]; });
+        S.students = S.students.filter(function (s) { return !gone[s.key]; });
+      }
+      var found = mates.filter(function (s) { return s.found; });
       // One of your sections if they are in one, since that is the CRN
       // the curriculum call will answer for.
       found.forEach(function (s) {
-        var now = (s.history || []).filter(function (x) {
-          return x.termCode === curTerm() && x.crn;
-        });
-        var c = now.filter(function (x) { return youTeach(x.termCode, x.crn); })[0] || now[0];
-        if (c) s.crn = c.crn;
+        if (!s.crn) {
+          var now = (s.history || []).filter(function (x) { return x.termCode === term && x.crn; });
+          var c = now.filter(function (x) { return youTeach(x.termCode, x.crn); })[0] || now[0];
+          if (c) s.crn = c.crn;
+        }
         s.filled = true;
       });
+      redrawKeepingPlace();
       var cur = found.filter(function (s) {
-        return s.crn && !s.admit && !s.curTried && youTeach(curTerm(), s.crn);
+        return s.crn && !s.admit && !s.curTried && youTeach(term, s.crn);
       });
       return pool(cur, CONCURRENCY, function (s) {
         s.curTried = true;
-        return fetchCurriculum(s, curTerm());
+        return fetchCurriculum(s, term);
       }).then(function () {
         if (mine === viewSeq) redrawKeepingPlace();
         return lost.length;
       });
     });
-  });
   p.busy = true;
   return p;
+}
+
+/* A big group's students who are on one of your class lists this term need
+ * no search: the list gives their record handle, major, email and level, and
+ * a student on it is one Banner will show a contact card and photo for. A
+ * list is one request for a whole section, so it is asked only when there
+ * are enough students to look up to be worth it (SEED.at). */
+var SEED = { at: 20 };   // an object, so a check can lower it
+function seedFromRosters(ask, term) {
+  if (ask.length < SEED.at) return Promise.resolve(0);
+  var mine = S.allSections.filter(function (x) {
+    return x.crn && String(x.term || S.term) === String(term);
+  });
+  if (!mine.length) return Promise.resolve(0);
+  return pool(mine, CONCURRENCY, function (x) { return keptRoster(term, x.crn); })
+    .then(function (lists) {
+      var byUin = {}, n = 0;
+      (lists || []).forEach(function (l) {
+        (l || []).forEach(function (r) {
+          var u = String(r.uin || "").replace(/^0+/, "");
+          if (u && r.xyz && !byUin[u]) byUin[u] = r;
+        });
+      });
+      ask.forEach(function (s) {
+        var r = byUin[String(s.uin).replace(/^0+/, "")];
+        if (!r || s.found !== null) return;
+        ["xyz", "pidm", "raw", "majors", "inSection", "college", "admit", "standing", "level",
+         "confidential", "email", "crn"].forEach(function (k) { s[k] = r[k]; });
+        if (r.name) s.name = r.name;
+        s.found = true;
+        n++;
+      });
+      return n;
+    });
 }
 
 // Remember the names just learned, so editing a group shows people, not numbers.

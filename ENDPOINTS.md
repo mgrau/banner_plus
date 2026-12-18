@@ -317,6 +317,20 @@ user says to go on. Which limit Banner has is still not known: a run that
 paces itself and still ends near 3,700 says it is the total. The log in
 Settings gives the pace, how often it slowed, and where it paused.
 
+A third session ended much sooner: at request 1,045, at under 7 a second,
+with the pace in place. It too began with an HTTP 500 from `searchResults`,
+then the sign-in page (`/FacultySelfService/saml2/authenticate`). That tab had
+sent 553 searches and only 79 histories, because a group's searches all went
+out before its records. So neither the total nor the overall rate is the
+limit, and the searches are the suspect, by count or by rate; the session may
+also have carried searches from earlier tabs. Now a group's students are
+loaded one at a time from search to record (`fillIn` in `120-load.js`),
+searches are at least half a second apart (`SEARCH` in `30-banner.js`), and a
+big group's students who are on one of your class lists this term are taken
+from the list with no search at all (`seedFromRosters`). A group's meeting
+times, a request a section and a quarter of that session's requests, are now
+asked only by what shows them: a student's pane and the free-time view.
+
 There is no batch route to lean on instead. Outside a class list, a student
 is one `searchResults`, one `fetchRegistrationHistory` and one
 `studentContactCard` each; `searchResults` takes one `id`, and a partial search

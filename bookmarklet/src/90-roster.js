@@ -143,7 +143,7 @@ function loadFilterHistories() {
   hydrate(need, curTerm(), function (d, t) {
     filterLoading = { d: d, t: t };
     prog("Loading registrations… " + d + "/" + t, d, t);
-  }).then(function () {
+  }, false).then(function () {
     filterLoading = null;
     idle(need.length + " registration" + (need.length === 1 ? "" : "s") + " loaded");
     /* Drawn again even if another class has been opened since. Its table or
