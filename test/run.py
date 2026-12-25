@@ -1574,6 +1574,124 @@ CHECKS = [
       return true;
     """),
 
+    ("outcomes follow each entering class a year, two, four and six on", r"""
+      await booted();
+      const row = (termCode, course, final) => ({ termCode, course: course || "X " + termCode, final: final || "" });
+      const terms = (...codes) => codes.map((c) => row(c));
+      // A: Physics from Fall 2020, a degree in Spring 2024. B: Physics, then
+      // Biology from Fall 2021, gone after Spring 2023. C: away a year, back
+      // in Fall 2022. D: entered in Biology. E: entered Fall 2025. F: no record.
+      const A = { key: "a", name: "A", uin: "91000001", majorAt: { "202010": "Physics" },
+        history: terms("202010", "202020", "202110", "202120", "202210", "202220", "202310", "202320") };
+      const B = { key: "b", name: "B", uin: "91000002", majorAt: { "202010": "Physics", "202110": "Biology" },
+        history: terms("202010", "202020", "202110", "202120", "202210", "202220") };
+      const C = { key: "c", name: "C", uin: "91000003", majorAt: { "202010": "Physics" },
+        history: terms("202010", "202020", "202210") };
+      const D = { key: "d", name: "D", uin: "91000004", majorAt: { "202010": "Biology" }, history: terms("202010") };
+      const E = { key: "e", name: "E", uin: "91000005", majorAt: { "202510": "Astrophysics" },
+        history: terms("202510", "202520", "202610") };
+      const F = { key: "f", name: "F", uin: "91000006", history: null };
+      degreesKnown["91000001"] = { found: true, applications: "",
+        degrees: [{ degree: "Bachelor of Science", term: "Spring 2024", date: "05/15/2024" }] };
+      const pats = majorPatterns("Physics | Astro*");
+      const t = outcomeTally([A, B, C, D, E, F], "202610", pats, null, true);
+      const say = (r) => r.label + " " + r.students.length + ": " + r.years.map((c) =>
+        c.reached.length ? c.reached.map((s) => s.name + "=" + OUT_ORDER.filter((k) => (c.by[k] || []).indexOf(s) > -1)[0]).join(",") : "-").join(" | ");
+      const got = t.rows.map(say).join(" ;; ");
+      const want = "2020–21 3: A=In the major,B=In another major,C=Away, came back later | " +
+        "A=In the major,B=In another major,C=In the major | A=Graduated in the major,B=Not enrolled,C=Not enrolled | " +
+        "A=Graduated in the major,B=Not enrolled,C=Not enrolled ;; 2025–26 1: E=In the major | - | - | -";
+      if (got !== want) return "rows: " + got;
+      if (t.unknown.map((s) => s.name).join() !== "F") return "unknown: " + t.unknown.map((s) => s.name).join();
+      if (t.all.students.length !== 4) return "all: " + t.all.students.length;
+      // Everyone, D too, and D counts in another major from the start.
+      const every = outcomeTally([A, B, C, D, E], "202610", pats, null, false);
+      if (every.all.students.length !== 5) return "with D: " + every.all.students.length;
+      if ((every.rows[0].years[0].by["Not enrolled"] || []).map((s) => s.name).join() !== "D") return "D's first year";
+      // The export counts, and writes small groups as <10 with no share.
+      every.major = "Physics | Astro*";
+      const csv = summaryCSV({ outcomes: every });
+      if (/\b[A-F]\b,/.test(csv.replace(/^.*\n/, "").replace(/Graduated|In |Not |Away/g, ""))) return "a name in the export";
+      if (!/"?Outcomes \(Physics \| Astro\*\)"?,2020–21,After 1 yr: In the major,<10,<10,\r\n/.test(csv)) return "export: " + csv.split("\r\n").slice(0, 3).join(" / ");
+      return true;
+    """),
+
+    ("a gateway course counts first attempts, repeats and what came after a DFW", r"""
+      await booted();
+      const row = (termCode, course, final) => ({ termCode, course: course || "X " + termCode, final: final || "" });
+      const P = { key: "p", name: "P", history: [row("202010", "PHYS 231", "F"), row("202020", "PHYS 231", "B")] };
+      const Q = { key: "q", name: "Q", history: [row("202010", "PHYS 231", "W")] };
+      const R = { key: "r", name: "R", history: [row("202010", "PHYS 231", "A-"), row("202020", "PHYS 232", "C")] };
+      const T = { key: "t", name: "T", history: [row("202610", "PHYS 231", "")] };
+      const U = { key: "u", name: "U", history: [row("202010", "PHYS 231", "D"), row("202020")] };
+      // Two sections in one semester are one attempt.
+      const V = { key: "v", name: "V", history: [row("202010", "PHYS 231", "W"), row("202010", "PHYS 231", "B+")] };
+      const g = gatewayTally([P, Q, R, T, U, V], "PHYS 231");
+      const names = (l) => l.map((s) => s.name).join("");
+      const got = [names(g.took), names(g.first.dfw), names(g.repeated), names(g.passed), names(g.afterDfw.retook),
+        names(g.afterDfw.passedLater), names(g.afterDfw.stopped), names(g.afterDfw.left), names(g.now)].join(" ");
+      if (got !== "PQRUV PQU P PRV P P QU Q T") return "tally: " + got;
+      const p = pairTally([P, Q, R, T, U, V], "PHYS 231", "PHYS 232");
+      const rows = p.rows.map((r) => r.grade + ":" + PAIR_COLS.map((c) => names(r[c]) || "-").join("/")).join(" ");
+      if (rows !== "A:R/-/-/- B:-/-/-/PV D:-/-/-/U W:-/-/-/Q") return "pairs: " + rows;
+      if (p.medianGap !== 1) return "gap: " + p.medianGap;
+      return true;
+    """),
+
+    ("milestones count who passed each line of a pathway by the end of each year", r"""
+      await booted();
+      const row = (termCode, course, final) => ({ termCode, course: course || "X " + termCode, final: final || "" });
+      const pw = parsePathways("grade C\nMATH 211\nPHYS 231 after MATH 211").pathways[0];
+      // G: Calculus in the first fall, Physics I in the second. H: Calculus
+      // in the summer after the first year, which is the second year's.
+      // I: entered Fall 2025, a C- in Calculus, which is under the line.
+      const G = { key: "g", name: "G", majors: [], history: [row("202010", "MATH 211", "B"), row("202020"), row("202110", "PHYS 231N", "A")] };
+      const H = { key: "h", name: "H", majors: [], history: [row("202010"), row("202020"), row("202030", "MATH 211", "C")] };
+      const I = { key: "i", name: "I", majors: [], history: [row("202510", "MATH 211", "C-"), row("202520")] };
+      const m = milestoneTally([G, H, I], pw, "202610");
+      const got = m.steps.map((st) => st.name + " " + st.years.map((c) => c.passed.length + "/" + c.eligible.length).join(" ")).join("; ");
+      if (got !== "MATH 211 1/3 2/2 2/2 2/2; PHYS 231 0/3 1/2 1/2 1/2") return "milestones: " + got;
+      return true;
+    """),
+
+    ("a dropped file's columns of categories become filters for the session", r"""
+      await booted();
+      let csv = "UIN,Name,Gender,Email,Major\n";
+      for (let i = 0; i < 25; i++) csv += "0" + (1234500 + i) + ",\"Doe, J" + i + "\"," + (i % 2 ? "Female" : "Male") + ",j" + i + "@x.edu,Physics\n";
+      const members = parseClassList(csv);
+      if (!members[0].extra || members[0].extra.Gender !== "Male") return "parsed: " + JSON.stringify(members[0]);
+      const kept = rememberExtras(members);
+      if (kept.join() !== "Gender") return "kept: " + kept.join();
+      const f = filterField("x:Gender");
+      if (!f) return "no Gender filter";
+      // Matched without the leading zero, as Excel leaves a UIN.
+      if (f.values({ uin: "1234501" })[0] !== "Female") return "value: " + f.values({ uin: "1234501" });
+      if (f.values({ uin: "999" })[0] !== "Unknown") return "nobody's value";
+      if (JSON.stringify(localStorage).indexOf("Female") > -1) return "kept in localStorage";
+      return true;
+    """),
+
+    ("Charts show outcomes, gateway courses and a summary to export", r"""
+      await openFall101();
+      click(byText("button", "Charts", main()));
+      // Drawn once the majors term by term are in, which it waits for.
+      await waitFor("the outcomes card", () => main().querySelector("[data-bc-outcomes] [data-bc-outmajor]"), 15000);
+      const card = main().querySelector("[data-bc-outcomes]");
+      const gate = await waitFor("the gateway card", () => main().querySelector("[data-bc-gateway]"), 9000);
+      const rows = Array.from(gate.querySelectorAll("tr[data-course]")).map((r) => r.getAttribute("data-course")).join("|");
+      if (!/PHYS 232/.test(rows)) return "gateway rows: " + rows;
+      if (!main().querySelector("[data-bc-milestones]")) return "no milestones card";
+      if (!main().querySelector("[data-bc-summary]")) return "no export button";
+      // No student host connected: the card offers to connect one for degrees.
+      if (!/Connect Student Self-Service/.test(text(card.querySelector("[data-bc-degreefetch]") || card))) return "no degrees button";
+      // Typing a major is kept, as a major and nothing else.
+      const box = card.querySelector("[data-bc-outmajor]");
+      box.value = "Physics";
+      box.dispatchEvent(new Event("change"));
+      if (localStorage.getItem("banner_plus_outcome_major") !== "Physics") return "major not kept";
+      return true;
+    """),
+
     ("retention after a course counts from the term each student took it, and one this term has had none yet", r"""
       await booted();
       const row = (termCode, course, final) => ({ termCode, course: course || "X " + termCode, final: final || "" });
@@ -3743,6 +3861,10 @@ CHECKS = [
 # These checks reach into the console's own scope, which a bookmarklet
 # does not expose. They run with the IIFE opened up; see harness().
 INTERNAL = {"a term is current until a few days after its exams",
+            "outcomes follow each entering class a year, two, four and six on",
+            "a gateway course counts first attempts, repeats and what came after a DFW",
+            "milestones count who passed each line of a pathway by the end of each year",
+            "a dropped file's columns of categories become filters for the session",
             "a group loads each student's record straight after finding them, with searches spaced and no meeting times",
             "a big group's students on your class lists are found there, with no search or contact card",
             "a group's students on a class list already loaded need no search, however small the group",
@@ -3836,7 +3958,7 @@ def harness(js: str, internal: bool) -> str:
     tail = "})();"
     i = js.rstrip().rfind(tail)
     return (js[:i] + "  window.__bp = { S, el, hydrate, curTerm, currentTerm, "
-            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace, levelOf, reqLog, pace, SEED, SEARCH, speed, rosterKept, noteSpeed };\n" + js[i:])
+            "photoRosterDoc, freeTimeDoc, plannerLink, parsePathways, pathwayStatus, pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, classListCSV, classListFileName, parseClassList, uinWidth, padUINs, semestersHere, yearHere, courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace, levelOf, reqLog, pace, SEED, SEARCH, speed, rosterKept, noteSpeed, outcomeTally, majorPatterns, OUT_ORDER, degreesKnown, summaryCSV, gatewayTally, pairTally, PAIR_COLS, milestoneTally, rememberExtras, filterField };\n" + js[i:])
 
 
 def check_script(script: str) -> str:
@@ -3944,7 +4066,9 @@ def main() -> int:
                           "pathwayReportDoc, loadPathwayEntries, pathwayCompare, pathwayApplies, nameFits, "
                           "classListCSV, classListFileName, parseClassList, uinWidth, padUINs, "
                           "semestersHere, yearHere, "
-                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace, levelOf} = window.__bp;\n") + script
+                          "courseTally, niceMax, retentionTally, gpaTrend, quantile, majorTimeline, gradeRank, courseInName, courseGrade, courseTerm, youTeach, fetchCurriculum, startTerm, PHOTOS, redrawKeepingPlace, levelOf, "
+                          "outcomeTally, majorPatterns, OUT_ORDER, degreesKnown, summaryCSV, gatewayTally, "
+                          "pairTally, PAIR_COLS, milestoneTally, rememberExtras, filterField} = window.__bp;\n") + script
             srv.check_js = check_script(script)
             page = START_PAGE.get(name, default_page)
             # A check starts on the host its page belongs to: Faculty or Student

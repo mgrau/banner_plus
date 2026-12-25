@@ -213,7 +213,7 @@ function parseClassList(raw) {
   // An ID as typed: Excel's ="01234567", a stray quote or a space taken off.
   function idOf(c) { return String(c || "").replace(/^[='"\s]+|['"\s]+$/g, ""); }
 
-  var heads = (rows[0] || []).map(key);
+  var headRow = rows[0] || [], heads = headRow.map(key);
   ID_HEADS.forEach(function (h) { if (col < 0) col = heads.indexOf(h); });
   heads.forEach(function (h, i) {
     if (nameCol < 0 && NAME_HEADS[h]) nameCol = i;
@@ -243,12 +243,24 @@ function parseClassList(raw) {
     }
   }
 
+  // Every other headed column, for extraColumns: what the department's own
+  // file knows that Banner won't tell faculty.
+  var extraCols = [];
+  if (headed) headRow.forEach(function (h, i) {
+    h = String(h || "").trim();
+    if (h && i !== col && i !== nameCol && i !== firstCol && i !== lastCol) extraCols.push({ i: i, head: h });
+  });
   var seen = {}, out = [];
-  function take(uin, name) {
+  function take(uin, name, r) {
     var k = uin.replace(/^0+/, "");
     if (!uin || seen[k]) return;
     seen[k] = 1;
-    out.push({ uin: uin, name: name });
+    var m = { uin: uin, name: name };
+    if (r && extraCols.length) {
+      m.extra = {};
+      extraCols.forEach(function (x) { m.extra[x.head] = String(r[x.i] == null ? "" : r[x.i]).trim(); });
+    }
+    out.push(m);
   }
   // No column of IDs at all: a line of them, perhaps, separated by spaces.
   if (col < 0) {
@@ -269,10 +281,64 @@ function parseClassList(raw) {
      * the file was not in the encoding it was read in and the accents came
      * out as the replacement character. Left blank, Banner's own is shown. */
     if ((guessed && /\d|@/.test(name)) || /�/.test(name)) name = "";
-    take(uin, listName(name));
+    take(uin, listName(name), r);
   });
   return out;
 }
+
+/* ---- columns from a dropped file -------------------------------------------
+ *
+ * A department's own list knows things Banner does not show faculty: gender,
+ * first generation, a scholarship, a cohort. A dropped CSV's other columns
+ * come in with its UINs and become filters, and rows to split the outcomes
+ * by, for every student they name. Only a column of categories is kept:
+ * twenty values at most among the students it names, so an email column, a
+ * GPA or a home town never becomes a filter, and nor does a column named for
+ * a filter Banner fills already. Held for the session only, in
+ * memory, never saved: drop the file again after a reload.
+ */
+var EXTRA_MAX_VALUES = 20;
+var extraKnown = {};          // UIN without leading zeros: {heading: value}
+var extraHeads = [];          // headings kept, in the order first dropped
+
+function uinKey(u) { return String(u || "").replace(/^0+/, ""); }
+
+/* Takes in the extra columns of parsed members; returns the headings kept. */
+function rememberExtras(members) {
+  var vals = {}, heads = [];
+  members.forEach(function (m) {
+    Object.keys(m.extra || {}).forEach(function (h) {
+      if (!vals[h]) { vals[h] = {}; heads.push(h); }
+      if (m.extra[h]) vals[h][m.extra[h]] = 1;
+    });
+  });
+  // A column named for a filter Banner already fills (Major, say) would be a
+  // second, older copy of it under the same name.
+  var own = {};
+  FILTER_FIELDS.forEach(function (f) { own[f.label.toLowerCase()] = 1; });
+  var kept = heads.filter(function (h) {
+    if (own[h.toLowerCase()]) return false;
+    var n = Object.keys(vals[h]).length;
+    return n > 0 && n <= EXTRA_MAX_VALUES;
+  });
+  members.forEach(function (m) {
+    var k = uinKey(m.uin), row = extraKnown[k] || (extraKnown[k] = {});
+    kept.forEach(function (h) { if (m.extra && m.extra[h]) row[h] = m.extra[h]; });
+  });
+  kept.forEach(function (h) { if (extraHeads.indexOf(h) < 0) extraHeads.push(h); });
+  return kept;
+}
+
+function extraField(h) {
+  return { key: "x:" + h, label: h, extra: true,
+    hint: "From a file dropped on the console this session, not from Banner.",
+    values: function (s) {
+      var row = s && s.uin && extraKnown[uinKey(s.uin)];
+      return [(row && row[h]) || UNKNOWN];
+    },
+    order: function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); } };
+}
+function extraFields() { return extraHeads.map(extraField); }
 
 /* "PHYS 101-1 Fall 2026.csv". A group has no term of its own, so it is named
  * for the group alone. Characters a file system refuses become a dash. */

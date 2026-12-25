@@ -544,5 +544,5 @@ function pathwayField(pw) {
 }
 
 function filterFields() {
-  return FILTER_FIELDS.concat(pathways().map(pathwayField));
+  return FILTER_FIELDS.concat(pathways().map(pathwayField), extraFields());
 }

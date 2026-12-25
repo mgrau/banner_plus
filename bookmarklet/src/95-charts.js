@@ -665,6 +665,9 @@ function chartsView() {
   wrap.appendChild(retentionCard(counted));
   wrap.appendChild(gpaCard(counted));
   wrap.appendChild(majorFlowCard(counted));
+  // Longitudinal (97-outcomes): from each student's entry, then the pathways.
+  wrap.appendChild(outcomesCard(counted));
+  milestoneCards(counted).forEach(function (c) { wrap.appendChild(c); });
   var taken = coursesTaken(counted);
   var picks = chartCourses(taken);
   var tally = courseTally(counted, picks);
@@ -679,6 +682,7 @@ function chartsView() {
     auto.onclick = function () { chartPicks = null; saveChartPicks(); chartPickOpen = false; renderMain(); };
     top.appendChild(auto);
   }
+  top.appendChild(summaryButton(counted, picks));
   var failed = S.students.length - counted.length;
   top.appendChild(el("div", { style: { color: "#6b7280" },
     text: "From the registration histories of " + plural(counted.length, "student") +
@@ -693,6 +697,7 @@ function chartsView() {
     return wrap;
   }
 
+  wrap.appendChild(gatewayCard(counted, tally.courses.map(function (c) { return c.course; })));
   var bars = gradeBarsShown(tally);
   var colW = bars.length * CH_SLOT + CH_WGAP + 2 * CH_PAD;
   wrap.appendChild(chartCard("Enrolment by semester",
