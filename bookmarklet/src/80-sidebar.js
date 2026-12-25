@@ -212,6 +212,9 @@ function takeClassListFile(file, where, others) {
     var mended = padUINs(members, uinWidth(knownUINs()));
     var said = members.length + " student" + (members.length === 1 ? "" : "s") + " in " + file.name;
     if (mended) said += ", leading zeros put back on " + mended;
+    var kept = rememberExtras(members);
+    if (kept.length) said += ", with " + kept.join(", ") + " as " + (kept.length === 1 ? "a filter" : "filters") +
+      " for this session";
     // One editor, so one file: the rest are named rather than dropped silently.
     if (others) said += " (" + others + " other file" + (others === 1 ? "" : "s") + " left out: drop them one at a time)";
     // Asked again here: the editor may have been closed while the file was read.

@@ -346,6 +346,17 @@ var FILTER_FIELDS = [
       var x = parseInt(a.replace(/\D/g, ""), 10), y = parseInt(b.replace(/\D/g, ""), 10);
       return (isNaN(x) ? 1e9 : x) - (isNaN(y) ? 1e9 : y);
     } },
+  /* The academic year a student entered in, read off the registration
+   * history (entryIndex in 48-outcomes): their first fall or spring. Unlike
+   * Matriculated it needs no admit term, which a group member never has. */
+  { key: "entered", label: "Entered", history: true,
+    hint: "The academic year of each student's first fall or spring on their registration " +
+          "history. A summer start counts from the fall after it.",
+    values: function (s) {
+      if (!s.history) return s.historyError ? [NO_RECORD] : [];
+      return [entryYear(entryIndex(s)) || UNKNOWN];
+    },
+    order: function (a, b) { return b.localeCompare(a); } },
   /* Withdrawals count. A W or WF is still a registration in that class, and
    * who withdrew is often the reason for asking: leaving them out made a
    * student who withdrew look as though they had never enrolled. */

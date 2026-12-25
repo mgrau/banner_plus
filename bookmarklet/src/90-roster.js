@@ -580,33 +580,38 @@ window.addEventListener("blur", pointerUp);
 var HOST_STOP_AFTER = 3, HOST_PAUSE = 250;
 var hostHalt = null;           // { view, why } once a run has stopped itself
 
-function hostFetchRun(need) {
+/* want, {degree, gpa}, is what to ask for; without it, whatever the table's
+ * columns show, read again before each student so hiding both stops it. The
+ * outcomes chart passes {degree: true}. */
+function hostFetchRun(need, want) {
   var mine = viewSeq, term = curTerm(), done = 0, inRow = 0;
+  function wants() { return want || { degree: !colIsHidden("degree"), gpa: !colIsHidden("gpa") }; }
   hostFetch = { done: 0, total: need.length };
   hostHalt = null;
   need.reduce(function (p, s) {
     return p.then(function () {
-      if (mine !== viewSeq || !bridgeReady() || !hostColumns() || hostHalt) return;
+      var w = wants();
+      if (mine !== viewSeq || !bridgeReady() || !(w.degree || w.gpa) || hostHalt) return;
       var jobs = Promise.resolve(), bad = false;
       function failed(e) { bad = true; hostErrors[s.uin] = String((e && e.message) || e); }
       delete hostErrors[s.uin];
       hostTried[s.uin] = true;
-      if (!colIsHidden("degree") && !degreesKnown[s.uin])
+      if (w.degree && !degreesKnown[s.uin])
         jobs = jobs.then(function () { return fetchDegrees(s, term); }).catch(failed);
-      if (!colIsHidden("gpa") && !gpaKnown[s.uin])
+      if (w.gpa && !gpaKnown[s.uin])
         jobs = jobs.then(function () { return fetchOfficialGPA(s, term); }).catch(failed);
       return jobs.then(function () {
         hostFetch.done = ++done;
         inRow = bad ? inRow + 1 : 0;
         if (inRow >= HOST_STOP_AFTER) hostHalt = { view: mine, why: hostErrors[s.uin] };
-        if (mine === viewSeq && S.table) redrawKeepingPlace();
+        if (mine === viewSeq && (S.table || want)) redrawKeepingPlace();
         return pause(HOST_PAUSE);
       });
     });
   }, Promise.resolve()).then(function () {
     hostFetch = null;
     if (mine !== viewSeq) return;
-    if (S.table) redrawKeepingPlace();
+    if (S.table || want) redrawKeepingPlace();
     var bad = need.filter(function (s) { return hostErrors[s.uin]; });
     if (hostHalt) idle(hostTrouble(bad.length, hostHalt.why) + ". Stopped after " +
                        HOST_STOP_AFTER + " in a row");

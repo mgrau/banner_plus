@@ -54,7 +54,8 @@ each student once, with the table saying which of them each came from.
 Under **Filter**, narrow any of these by major (a double major counts under
 both), by the academic year a student matriculated (Fall 2024
 through Summer 2025 is 2024–25), by the term they were admitted in, by
-their year here, or by
+the academic year they entered (their first fall or spring on record, which a
+group member has where an admit term is missing), by their year here, or by
 the courses they are registered for this term, withdrawals included, or the
 courses they have never registered for in any term. The course lists have a
 search box: type "PHY" for the PHYS courses and tick them all at once. Print, Scheduling and New
@@ -189,6 +190,39 @@ for the names; click to select them. It asks Banner for the major in every
 term on each student's record, which the student pane's major history also
 uses and shares, so a big group's first look waits on it.
 
+**Outcomes** follows each entering class from the first fall or spring its
+students registered in, and shows where they were a year, two, four and six
+on: in the major, in another, graduated in the major or another, away for a
+while and back later, or not enrolled. Counting from entry keeps the students
+who have graduated or left in the picture, where a list of today's majors
+loses them. Type the major to follow (`Physics | Astro*`, as a pathway's
+`major` line takes it); it starts from a pathway's major line, or the major
+most of the group entered in. Only students who entered in that major are
+counted unless you tick to include the rest. Rows are entering years, or any
+filter, so the same table splits by a column from a dropped file. Graduated
+is a degree on the student's Student Self-Service profile, in the major Banner
+had on file for its term; **Fetch degrees** asks for them, a student at a
+time, through the bridge. Until they are in, a graduate looks like someone
+who left, and the card says how many are in.
+
+**Milestones** takes each pathway and counts, for every line, how many had
+passed it by the end of their first year, second, third and fourth, counted
+from entry. A year ends with its spring and counts once that spring's grades
+are in; a summer course counts towards the year after. Clicking a count
+selects those who had not.
+
+**Gateway courses**, for the courses picked under Courses: who finished an
+attempt, the DFW rate of first attempts, who took it again, who passed in the
+end, and after a first attempt with a D, F or W, who took it again, who passed
+later, and who registered for nothing afterwards with no degree to account
+for it. Under it, two of the courses side by side: each student's last grade in
+the first against how their first attempt at the second went, or whether they
+took it at all, and how many semesters usually come between.
+
+**Export summary** writes the outcomes, milestones and gateway tables as one
+CSV for a department report: counts and shares, no names or UINs, and any
+count under 10 written as `<10` with its share left out.
+
 Point at a cell for the names behind it. Click a cell, or one bar of a
 histogram, to select those students: the count above the roster follows, and
 New group, Export, Scheduling and the printouts then act on them. Filters
@@ -215,7 +249,14 @@ An Excel workbook has to be saved as CSV first. Excel drops a UIN's leading
 zeros when it saves a CSV; the console puts them back when it has UINs of its
 own to measure by (a class open, or a group already made), and says that it did.
 
-A group loads at most its first 100 students, in the order they were added,
+The file's other columns come in too, when they hold categories: a Gender,
+First generation or Scholarship column becomes a filter, and a way to split
+the outcomes, for the students it names. A column with more than 20 different
+values (an email, a GPA, a home town) is left out, and so is one named for a
+filter Banner fills already, such as Major. They are held for the
+session only and never saved; drop the file again after a reload.
+
+A group loads at most its first 300 students, in the order they were added,
 and the status line says how many it left out. Each student costs Banner about
 five requests, and a group of several hundred has ended the Banner session
 partway through. The limit is **Largest group to load** in Settings; 0 loads
